@@ -52,6 +52,7 @@ def parse_slope_file(path: Path) -> dict:
         "tension_crack": None,
         "seismic": (0.0, 0.0),
         "circle": None,
+        "slip_surface": [],
     }
     while i < len(lines):
         ln = lines[i]
@@ -89,7 +90,7 @@ def parse_slope_file(path: Path) -> dict:
             xs, xe, q = [float(x) for x in vals.split()]
             model["surcharges"].append((lbl.strip(), xs * len_s, xe * len_s, q * str_s))
             i += 1
-        elif kw in ("GROUND", "WATER_TABLE"):
+        elif kw in ("GROUND", "WATER_TABLE", "SLIP_SURFACE"):
             pts = []
             i += 1
             while lines[i].upper() != "END":
@@ -98,8 +99,10 @@ def parse_slope_file(path: Path) -> dict:
                 i += 1
             if kw == "GROUND":
                 model["ground"] = pts
-            else:
+            elif kw == "WATER_TABLE":
                 model["water_table"] = pts
+            else:
+                model["slip_surface"] = pts
             i += 1
         elif kw == "LAYER":
             lname, kv_part = rest.split("|", 1)
@@ -284,14 +287,15 @@ def discretize(model: dict, n_slices: int = 30) -> dict:
         if ly["ru"] > 0.0:
             u += ly["ru"] * (W / b)
         slices.append({
-            "b": b, "l": blen, "alpha": alpha, "sin_a": sin_a, "cos_a": cos_a,
+        "xm": xm, "yb": yb, "b": b, "l": blen, "alpha": alpha, "sin_a": sin_a, "cos_a": cos_a,
+            "xl": xl, "xr": xr,
             "c": ly["c"], "phi": ly["phi"], "tphi": math.tan(math.radians(ly["phi"])),
             "W": W, "W_eff": W_eff, "Fh": Fh, "ycg": ycg, "u": u, "U": u * blen,
         })
     chord = math.hypot(xR - xL, circle_y(xc, yc, R, xR) - circle_y(xc, yc, R, xL))
     d_max = R - math.sqrt(max(0.0, R * R - (0.5 * chord) ** 2))
     return {
-        "xc": xc, "yc": yc, "R": R, "dir": direction, "slices": slices,
+        "xc": xc, "yc": yc, "R": R, "dir": direction, "sgn": sgn, "slices": slices,
         "crack_P": crack_P, "crack_a": crack_a, "d_over_l": d_max / chord,
     }
 
@@ -462,7 +466,7 @@ def discretize_noncircular(model: dict, slip_pts: list[tuple[float, float]], n_s
         if ly["ru"] > 0.0:
             u += ly["ru"] * (W / b)
         slices.append({
-            "xm": xm, "yb": yb, "b": b, "l": blen, "alpha": alpha, "sin_a": sin_a, "cos_a": cos_a,
+            "xl": xl, "xr": xr, "xm": xm, "yb": yb, "b": b, "l": blen, "alpha": alpha, "sin_a": sin_a, "cos_a": cos_a,
             "c": ly["c"], "phi": ly["phi"], "tphi": math.tan(math.radians(ly["phi"])),
             "W": W, "W_eff": W_eff, "Fh": Fh, "ycg": ycg, "u": u, "U": u * blen,
         })
@@ -556,6 +560,109 @@ def solve_noncircular_oracle(disc: dict) -> dict:
         "spencer_fs": 0.5 * (ff_s + fm_s),
         "spencer_theta_deg": theta_star,
     }
+
+
+def solve_gle_oracle(disc: dict, is_circular: bool, fn_kind: str = "half_sine") -> dict:
+    """Independent Python+SciPy Morgenstern-Price (1965) / GLE solver via exact interslice marching."""
+    sl = disc["slices"]
+    n = len(sl)
+    direction = disc["dir"]
+    sgn = disc["sgn"]
+    ox = disc["xc"] if is_circular else disc["ref_x"]
+    oy = disc["yc"] if is_circular else disc["ref_y"]
+    crack_P = disc.get("crack_P", 0.0)
+    crack_y_force = (oy - disc.get("crack_a", 0.0)) if crack_P > 0.0 else oy
+
+    xL = sl[0]["xl"]
+    xR = sl[-1]["xr"]
+    span = xR - xL
+
+    def eval_f(xi: float) -> float:
+        u = min(max(xi, 0.0), 1.0)
+        if fn_kind == "constant":
+            return 1.0
+        if fn_kind == "half_sine":
+            return math.sin(math.pi * u)
+        if fn_kind == "clipped_sine":
+            return 0.5 + 0.5 * math.sin(math.pi * u)
+        raise ValueError(fn_kind)
+
+    f_vals = []
+    for j in range(n + 1):
+        if direction == "LeftToRight":
+            xb = sl[j]["xl"] if j < n else sl[-1]["xr"]
+        else:
+            xb = sl[-1]["xr"] if j == 0 else sl[n - j]["xl"]
+        f_vals.append(eval_f((xb - xL) / span))
+
+    def march(F: float, lam: float) -> tuple[float, float]:
+        e_cur = 0.0
+        net_m = crack_P * (oy - crack_y_force)
+        for j in range(n):
+            idx = j if direction == "LeftToRight" else (n - 1 - j)
+            s = sl[idx]
+            sa, ca, tphi = s["sin_a"], s["cos_a"], s["tphi"]
+            lf_in = lam * f_vals[j]
+            lf_out = lam * f_vals[j + 1]
+            aj = ca + sa * tphi / F
+            bj = sa - ca * tphi / F
+            psi_in = aj + lf_in * bj
+            psi_out = aj + lf_out * bj
+            h_ext = s["Fh"] + (crack_P if j == 0 else 0.0)
+            drv = s["W_eff"] * sa + h_ext * ca
+            res = s["c"] * s["l"] + (s["W_eff"] * ca - h_ext * sa - s["U"]) * tphi
+            pj = drv - res / F
+            e_next = (e_cur * psi_in + pj) / psi_out
+            x_cur = lf_in * e_cur
+            x_next = lf_out * e_next
+            n_eff = s["W_eff"] * ca - h_ext * sa - s["U"] + (e_next - e_cur) * sa - (x_next - x_cur) * ca
+            n_tot = n_eff + s["U"]
+            s_mob = (s["c"] * s["l"] + n_eff * tphi) / F
+            xm = s["xm"] if "xm" in s else 0.5 * (s["xl"] + s["xr"])
+            yb = s["yb"] if "yb" in s else circle_y(ox, oy, disc["R"], xm)
+            ui = sgn * (xm - ox)
+            vi = oy - yb
+            vcg = oy - s["ycg"]
+            net_m += s["W_eff"] * ui + s["Fh"] * vcg + n_tot * (vi * sa - ui * ca) - s_mob * (vi * ca + ui * sa)
+            e_cur = e_next
+        return e_cur, net_m
+
+    def at_lam(lam: float) -> tuple[float, float]:
+        f_lo = 0.05
+        for j in range(n):
+            s = sl[j] if direction == "LeftToRight" else sl[n - 1 - j]
+            sa, ca, tphi = s["sin_a"], s["cos_a"], s["tphi"]
+            for fj in (f_vals[j], f_vals[j + 1]):
+                lf = lam * fj
+                nm = math.hypot(1.0, lf)
+                ce = (ca + lf * sa) / nm
+                se = (sa - lf * ca) * tphi / nm
+                if ce <= 0.05:
+                    raise ValueError("singular")
+                if se < 0.0:
+                    f_lo = max(f_lo, -se / (ce - 0.05))
+        f_lo *= 1.001
+        ff = float(brentq(lambda F: march(F, lam)[0], f_lo, 50.0, xtol=1e-14))
+        fm = float(brentq(lambda F: march(F, lam)[1], f_lo, 50.0, xtol=1e-14))
+        return ff, fm
+
+    prev = None
+    br = None
+    for k in range(-10, 31):
+        lam = k * 0.08
+        try:
+            ff, fm = at_lam(lam)
+            gap = ff - fm
+            if prev is not None and prev[1] * gap <= 0.0:
+                br = (prev[0], lam)
+                break
+            prev = (lam, gap)
+        except Exception:
+            prev = None
+    assert br is not None, "GLE oracle failed to bracket lambda*"
+    lam_star = float(brentq(lambda l: at_lam(l)[0] - at_lam(l)[1], br[0], br[1], xtol=1e-13))
+    ff_s, fm_s = at_lam(lam_star)
+    return {"fs": 0.5 * (ff_s + fm_s), "lambda": lam_star}
 
 
 def artifact_cmd(target: str) -> list[str]:
@@ -729,6 +836,94 @@ def main() -> int:
         max_dd_err = max(max_dd_err, d_err)
         assert d_err < 1e-11, f"Drawdown mismatch at offset={off}: {d_err}"
     print(f"PASS Water-table drawdown sweep (5 offsets): max Spencer Fs error = {max_dd_err:.3e}")
+
+    # 9. Independent Morgenstern-Price (1965) / GLE HalfSine Oracle (circular + non-circular composite, < 1e-11)
+    max_gle_fs_err = 0.0
+    max_gle_lam_err = 0.0
+    for bm_name in ("fk77_dry", "fk77_phreatic", "seismic_embankment"):
+        m_g = parse_slope_file(ROOT / "examples" / f"{bm_name}.slope")
+        py_g = solve_gle_oracle(discretize(m_g, 30), is_circular=True, fn_kind="half_sine")
+        cp_g = subprocess.run(
+            ["node", str(ROOT / "tools" / "slope.cjs"), "gle", "--fn", "half_sine", "--slices", "30", str(ROOT / "examples" / f"{bm_name}.slope")],
+            cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+        mb_g = json.loads(cp_g.stdout)["morgenstern_price"]
+        e_fs = abs(mb_g["fs"] - py_g["fs"])
+        e_lm = abs(mb_g["lambda"] - py_g["lambda"])
+        assert e_fs < 1e-11, f"GLE circular Fs mismatch on {bm_name}: {e_fs}"
+        assert e_lm < 1e-10, f"GLE circular lambda mismatch on {bm_name}: {e_lm}"
+        max_gle_fs_err = max(max_gle_fs_err, e_fs)
+        max_gle_lam_err = max(max_gle_lam_err, e_lm)
+    m_comp = parse_slope_file(ROOT / "examples" / "fk77_weak_layer_composite.slope")
+    py_gnc = solve_gle_oracle(discretize_noncircular(m_comp, m_comp["slip_surface"], 30), is_circular=False, fn_kind="half_sine")
+    cp_gnc = subprocess.run(
+        ["node", str(ROOT / "tools" / "slope.cjs"), "gle", "--noncircular", "--fn", "half_sine", "--slices", "30", str(ROOT / "examples" / "fk77_weak_layer_composite.slope")],
+        cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    mb_gnc = json.loads(cp_gnc.stdout)["morgenstern_price"]
+    e_gnc_fs = abs(mb_gnc["fs"] - py_gnc["fs"])
+    e_gnc_lm = abs(mb_gnc["lambda"] - py_gnc["lambda"])
+    assert e_gnc_fs < 1e-11 and e_gnc_lm < 1e-10
+    max_gle_fs_err = max(max_gle_fs_err, e_gnc_fs)
+    max_gle_lam_err = max(max_gle_lam_err, e_gnc_lm)
+    max_fs_err = max(max_fs_err, max_gle_fs_err)
+    print(
+        f"PASS Morgenstern-Price (1965) GLE HalfSine oracle (3 circular + non-circular): "
+        f"max Fs err = {max_gle_fs_err:.2e}, max lambda err = {max_gle_lam_err:.2e}"
+    )
+
+    # 10. Independent Non-Circular Newmark Yield Acceleration k_y Oracle (< 1e-11)
+    def nc_spencer_at_kh(kh: float) -> float:
+        m_k = dict(m_comp)
+        m_k["seismic"] = (kh, 0.0)
+        return solve_noncircular_oracle(discretize_noncircular(m_k, m_comp["slip_surface"], 30))["spencer_fs"]
+
+    ky_nc_py = float(brentq(lambda k: nc_spencer_at_kh(k) - 1.0, 0.0, 0.7, xtol=1e-13))
+    cp_ky_nc = subprocess.run(
+        ["node", str(ROOT / "tools" / "slope.cjs"), "yield-accel", "--noncircular", "--method", "spencer", "--slices", "30", str(ROOT / "examples" / "fk77_weak_layer_composite.slope")],
+        cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    mb_ky_nc = json.loads(cp_ky_nc.stdout)["yield_acceleration"]
+    ky_nc_err = abs(mb_ky_nc["yield_kh"] - ky_nc_py)
+    assert ky_nc_err < 1e-11, f"Non-circular ky mismatch: {ky_nc_err}"
+    print(f"PASS Non-circular yield acceleration k_y oracle: ky={ky_nc_py:.6f} (|ky_err|={ky_nc_err:.2e})")
+
+    # 11. Independent Duncan (2000) FOSM Probabilistic Reliability Oracle (< 1e-11)
+    m_fosm = parse_slope_file(ROOT / "examples" / "fk77_dry.slope")
+    f_mean = solve_oracle(discretize(m_fosm, 30))["bishop_fs"]
+    ly0 = m_fosm["layers"][0]
+    var_acc = 0.0
+    for key, cov in (("c", 0.2), ("phi", 0.1), ("gamma", 0.05)):
+        sig = cov * ly0[key]
+        m_p = dict(m_fosm)
+        m_m = dict(m_fosm)
+        lp, lm = dict(ly0), dict(ly0)
+        lp[key] = ly0[key] + sig
+        lm[key] = ly0[key] - sig
+        if key == "gamma":
+            lp["gamma_sat"] = lp["gamma"]
+            lm["gamma_sat"] = lm["gamma"]
+        m_p["layers"] = [lp]
+        m_m["layers"] = [lm]
+        fp = solve_oracle(discretize(m_p, 30))["bishop_fs"]
+        fm = solve_oracle(discretize(m_m, 30))["bishop_fs"]
+        var_acc += (0.5 * (fp - fm)) ** 2
+    std_py = math.sqrt(var_acc)
+    v_py = std_py / f_mean
+    beta_ln_py = math.log(f_mean / math.sqrt(1.0 + v_py * v_py)) / math.sqrt(math.log(1.0 + v_py * v_py))
+    pf_ln_py = 0.5 * math.erfc(beta_ln_py / math.sqrt(2.0))
+    cp_fosm = subprocess.run(
+        ["node", str(ROOT / "tools" / "slope.cjs"), "reliability", "--mode", "fosm", "--method", "bishop", "--cov-c", "0.2", "--cov-phi", "0.1", "--cov-gamma", "0.05", "--slices", "30", str(ROOT / "examples" / "fk77_dry.slope")],
+        cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    mb_fosm = json.loads(cp_fosm.stdout)["reliability"]
+    beta_err = abs(mb_fosm["beta_lognormal"] - beta_ln_py)
+    pf_err = abs(mb_fosm["pf_lognormal"] - pf_ln_py)
+    assert beta_err < 1e-11 and pf_err < 1e-12, f"FOSM mismatch: beta={beta_err}, pf={pf_err}"
+    print(
+        f"PASS Duncan (2000) FOSM reliability oracle: beta_ln={beta_ln_py:.6f}, Pf_ln={pf_ln_py:.3e} "
+        f"(|beta_err|={beta_err:.2e}, |Pf_err|={pf_err:.2e})"
+    )
 
     print(
         f"PASS Independent Python+NumPy/SciPy Oracle complete: "

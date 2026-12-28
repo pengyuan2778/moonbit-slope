@@ -11,32 +11,42 @@ const HELP_TEXT = `moonbit-slope CLI (Pure MoonBit Geotechnical Slope Stability 
 Usage:
   node tools/slope.cjs --help
   node tools/slope.cjs analyze [--slices <n>] [--xc <m> --yc <m> --radius <m>] [--out <file> [--exclusive]] <input | --stdin | ->
-  node tools/slope.cjs noncircular --slip <x0,y0;x1,y1;...|fk77_composite> [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs gle [--fn <constant|half_sine|clipped_sine|trapezoidal>] [--noncircular] [--slip <spec>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs noncircular [--slip <x0,y0;x1,y1;...|fk77_composite>] [--search] [--method <janbu|spencer>] [--max-passes <n>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs search [--method <fellenius|bishop|janbu|spencer>] [--slices <n>] [--no-refine] [--out <file> [--exclusive]] <input | --stdin | ->
-  node tools/slope.cjs yield-accel [--method <fellenius|bishop|janbu|spencer>] [--kv-ratio <r>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
-  node tools/slope.cjs drawdown --offsets <d1,d2,...> [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs yield-accel [--method <fellenius|bishop|janbu|spencer>] [--noncircular] [--slip <spec>] [--kv-ratio <r>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs drawdown --offsets <d1,d2,...> [--noncircular] [--slip <spec>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs reliability [--mode <fosm|mc>] [--method <fellenius|bishop|janbu|spencer>] [--cov-c <v>] [--cov-phi <v>] [--cov-gamma <v>] [--cov-ru <v>] [--samples <n>] [--seed <n>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs benchmarks [--slices <n>] [--out <file> [--exclusive]]
-  node tools/slope.cjs audit [--slices <n>] [--search] [--min-fs <v>] [--min-m-alpha <v>] [--strict-normal] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs audit [--slices <n>] [--search] [--noncircular] [--slip <spec>] [--min-fs <v>] [--min-m-alpha <v>] [--strict-normal] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs diff [--slices <n>] [--search] [--max-drop <v>] [--min-delta <v>] [--out <file> [--exclusive]] <baseline> <modified>
-  node tools/slope.cjs render-svg [--mode <section|spencer>] [--slices <n>] [--search] [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
-  node tools/slope.cjs render-html [--slices <n>] [--search] [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs render-svg [--mode <section|spencer>] [--slices <n>] [--search] [--noncircular] [--slip <spec>] [--with-gle] [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs render-html [--slices <n>] [--search] [--noncircular] [--slip <spec>] [--with-gle] [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
 
 Options:
-  --stdin              Read .slope or JSON model (UTF-8/BOM or UTF-16 LE/BE BOM) from stdin (equivalent to '-')
+  --stdin              Read .slope or JSON model (UTF-8/BOM or UTF-16 LE/BE BOM, <= 16 MiB) from stdin (equivalent to '-')
   --slices <n>         Number of vertical slices in [5, 500] (default: 30 for analyze/audit/diff, 25 for search)
   --xc/--yc/--radius   Override slip circle center and radius in SI meters (all three required together)
-  --slip <spec>        Piecewise-linear slip polyline 'x0,y0;x1,y1;...' in SI meters or 'fk77_composite'
+  --noncircular        Use SLIP_SURFACE embedded in input model for gle, audit, yield-accel, drawdown, render-svg, render-html
+  --slip <spec>        Piecewise-linear slip polyline 'x0,y0;x1,y1;...' in SI meters or 'fk77_composite' (optional if SLIP_SURFACE is in input)
+  --fn <name>          Morgenstern-Price GLE interslice function: constant, half_sine (default), clipped_sine, or trapezoidal
+  --with-gle           Include Morgenstern-Price HalfSine comparison in non-circular SVG/HTML output
+  --max-passes <n>     Vertex optimization passes in noncircular --search (default: 6)
   --method <m>         Method: fellenius, bishop, janbu, or spencer
   --kv-ratio <r>       Coupled vertical seismic ratio kv = r * kh in [-0.45, 0.45] (default: 0.0)
   --offsets <csv>      Comma-separated water-table elevation offsets in meters (e.g. '-4,-2,0,1,2')
+  --cov-c/--cov-phi    Coefficients of variation for cohesion c' / friction phi' in reliability (defaults: 0.2 / 0.1)
+  --cov-gamma/--cov-ru Coefficients of variation for gamma / r_u in reliability (defaults: 0.05 / 0.0)
+  --samples <n>        Monte Carlo realization count in [10, 5000] (default: 200)
+  --seed <n>           Deterministic SplitMix64 integer seed for Monte Carlo (default: 20261228)
   --no-refine          Disable Nelder-Mead simplex refinement in critical circle search
-  --search             Run critical circle search before audit, diff, render-svg, or render-html
+  --search             Run critical slip search (circular or noncircular)
   --min-fs <v>         Require Spencer F_s >= <v> in audit gate (default: 0.0)
-  --min-m-alpha <v>    Require Bishop min m_alpha >= <v> in audit gate (default: 0.2)
+  --min-m-alpha <v>    Require Bishop/Janbu/Spencer min m_alpha >= <v> in audit gate (default: 0.2)
   --strict-normal      Require positive effective normal force N' > 0 on every slice in audit
   --max-drop <v>       Maximum allowable Spencer F_s decrease in diff gate (default: 0.02)
   --min-delta <v>      Minimum required Spencer delta F_s in diff gate (default: -1e9)
-  --mode <m>           SVG mode: section (default) or spencer
+  --mode <m>           SVG mode (section|spencer) or reliability mode (fosm|mc)
   --title <text>       Custom chart or HTML report title
   --out <file>         Write primary output (JSON / SVG / HTML) to <file>
   --exclusive          Publish --out atomically via temp file + fsync + hard-link; fail if target exists
@@ -67,9 +77,17 @@ function loadCore() {
   process.exit(2);
 }
 
+const MAX_INPUT_BYTES = 16 * 1024 * 1024;
+
 function decodeStrictTextBytes(buf, label) {
   if (buf.length === 0) {
     console.error(`Empty input from ${label}`);
+    process.exit(2);
+  }
+  if (buf.length > MAX_INPUT_BYTES) {
+    console.error(
+      `Input from ${label} exceeds maximum allowed size (${MAX_INPUT_BYTES} bytes)`
+    );
     process.exit(2);
   }
   // Support UTF-16 LE BOM (FF FE) and UTF-16 BE BOM (FE FF) fail-closed
@@ -215,7 +233,7 @@ function parseIntOpt(name, raw) {
 }
 
 function parseFloatOpt(name, raw) {
-  if (raw === "" || !Number.isFinite(Number(raw))) {
+  if (raw.trim() === "" || !Number.isFinite(Number(raw))) {
     console.error(`${name} must be a finite number, got '${raw}'`);
     process.exit(2);
   }
@@ -230,8 +248,18 @@ function parseArgs(argv) {
     yc: null,
     radius: null,
     slip: null,
+    noncircular: false,
+    fn: "half_sine",
+    withGle: false,
+    maxPasses: 6,
     offsets: null,
     kvRatio: 0.0,
+    covC: 0.2,
+    covPhi: 0.1,
+    covGamma: 0.05,
+    covRu: 0.0,
+    samples: 200,
+    seed: 20261228,
     method: null,
     noRefine: false,
     search: false,
@@ -240,7 +268,7 @@ function parseArgs(argv) {
     strictNormal: false,
     maxDrop: 0.02,
     minDelta: -1.0e9,
-    mode: "section",
+    mode: null,
     title: "",
     out: null,
     exclusive: false,
@@ -267,8 +295,18 @@ function parseArgs(argv) {
       opts.search = true;
     } else if (a === "--strict-normal") {
       opts.strictNormal = true;
+    } else if (a === "--noncircular") {
+      opts.noncircular = true;
+    } else if (a === "--with-gle") {
+      opts.withGle = true;
     } else if (a === "--slices") {
       opts.slices = parseIntOpt(a, needVal(a));
+    } else if (a === "--max-passes") {
+      opts.maxPasses = parseIntOpt(a, needVal(a));
+    } else if (a === "--samples") {
+      opts.samples = parseIntOpt(a, needVal(a));
+    } else if (a === "--seed") {
+      opts.seed = parseIntOpt(a, needVal(a));
     } else if (a === "--xc") {
       opts.xc = parseFloatOpt(a, needVal(a));
     } else if (a === "--yc") {
@@ -277,10 +315,20 @@ function parseArgs(argv) {
       opts.radius = parseFloatOpt(a, needVal(a));
     } else if (a === "--slip") {
       opts.slip = needVal(a);
+    } else if (a === "--fn") {
+      opts.fn = needVal(a);
     } else if (a === "--offsets") {
       opts.offsets = needVal(a);
     } else if (a === "--kv-ratio") {
       opts.kvRatio = parseFloatOpt(a, needVal(a));
+    } else if (a === "--cov-c") {
+      opts.covC = parseFloatOpt(a, needVal(a));
+    } else if (a === "--cov-phi") {
+      opts.covPhi = parseFloatOpt(a, needVal(a));
+    } else if (a === "--cov-gamma") {
+      opts.covGamma = parseFloatOpt(a, needVal(a));
+    } else if (a === "--cov-ru") {
+      opts.covRu = parseFloatOpt(a, needVal(a));
     } else if (a === "--method") {
       opts.method = needVal(a);
     } else if (a === "--min-fs") {
@@ -380,17 +428,32 @@ function main() {
       ),
       opts
     );
-  } else if (cmd === "noncircular") {
-    if (!opts.slip) {
-      console.error("noncircular requires --slip <x0,y0;x1,y1;...|fk77_composite>");
-      process.exit(2);
-    }
+  } else if (cmd === "gle") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
     handleJsonEnvelope(
-      core.noncircular_json(text, opts.slip, slices),
+      core.gle_json(
+        text,
+        opts.fn,
+        slices,
+        opts.noncircular || opts.slip !== null,
+        opts.slip || ""
+      ),
       opts
     );
+  } else if (cmd === "noncircular") {
+    const text = resolveSingleInput(opts);
+    const slices = opts.slices !== null ? opts.slices : opts.search ? 25 : 30;
+    const slip = opts.slip || "";
+    if (opts.search) {
+      const method = opts.method || "spencer";
+      handleJsonEnvelope(
+        core.noncircular_search_json(text, slip, method, slices, opts.maxPasses),
+        opts
+      );
+    } else {
+      handleJsonEnvelope(core.noncircular_json(text, slip, slices), opts);
+    }
   } else if (cmd === "search") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 25;
@@ -403,10 +466,23 @@ function main() {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
     const method = opts.method || "spencer";
-    handleJsonEnvelope(
-      core.yield_accel_json(text, method, slices, opts.kvRatio),
-      opts
-    );
+    if (opts.noncircular || opts.slip !== null) {
+      handleJsonEnvelope(
+        core.noncircular_yield_accel_json(
+          text,
+          opts.slip || "",
+          method,
+          slices,
+          opts.kvRatio
+        ),
+        opts
+      );
+    } else {
+      handleJsonEnvelope(
+        core.yield_accel_json(text, method, slices, opts.kvRatio),
+        opts
+      );
+    }
   } else if (cmd === "drawdown") {
     if (!opts.offsets) {
       console.error("drawdown requires --offsets <d1,d2,...>");
@@ -414,8 +490,35 @@ function main() {
     }
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
+    if (opts.noncircular || opts.slip !== null) {
+      handleJsonEnvelope(
+        core.noncircular_drawdown_json(text, opts.slip || "", opts.offsets, slices),
+        opts
+      );
+    } else {
+      handleJsonEnvelope(
+        core.drawdown_json(text, opts.offsets, slices),
+        opts
+      );
+    }
+  } else if (cmd === "reliability") {
+    const text = resolveSingleInput(opts);
+    const relMode = opts.mode || "fosm";
+    const method = opts.method || "bishop";
+    const slices = opts.slices !== null ? opts.slices : relMode === "mc" ? 25 : 30;
     handleJsonEnvelope(
-      core.drawdown_json(text, opts.offsets, slices),
+      core.reliability_json(
+        text,
+        relMode,
+        method,
+        opts.covC,
+        opts.covPhi,
+        opts.covGamma,
+        opts.covRu,
+        opts.samples,
+        opts.seed,
+        slices
+      ),
       opts
     );
   } else if (cmd === "benchmarks") {
@@ -428,15 +531,26 @@ function main() {
   } else if (cmd === "audit") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
+    const rawResp =
+      opts.noncircular || opts.slip !== null
+        ? core.audit_noncircular_json(
+            text,
+            opts.slip || "",
+            slices,
+            opts.minFs,
+            opts.minMAlpha,
+            opts.strictNormal
+          )
+        : core.audit_json(
+            text,
+            slices,
+            opts.search,
+            opts.minFs,
+            opts.minMAlpha,
+            opts.strictNormal
+          );
     handleJsonEnvelope(
-      core.audit_json(
-        text,
-        slices,
-        opts.search,
-        opts.minFs,
-        opts.minMAlpha,
-        opts.strictNormal
-      ),
+      rawResp,
       opts,
       (obj) => (obj.audit && obj.audit.certified ? 0 : 3)
     );
@@ -463,13 +577,22 @@ function main() {
   } else if (cmd === "render-svg") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
+    const svgMode = opts.mode || "section";
     let rendered;
-    if (opts.mode === "section") {
+    if (opts.noncircular || opts.slip !== null) {
+      rendered = core.render_noncircular_svg(
+        text,
+        opts.slip || "",
+        slices,
+        opts.withGle,
+        opts.title
+      );
+    } else if (svgMode === "section") {
       rendered = core.render_svg_section(text, slices, opts.search, opts.title);
-    } else if (opts.mode === "spencer") {
+    } else if (svgMode === "spencer") {
       rendered = core.render_svg_spencer(text, slices, opts.search, opts.title);
     } else {
-      console.error(`Invalid --mode '${opts.mode}' (expected section or spencer)`);
+      console.error(`Invalid --mode '${svgMode}' (expected section or spencer)`);
       process.exit(2);
     }
     if (rendered.startsWith("{")) {
@@ -481,7 +604,7 @@ function main() {
       const summary = {
         ok: true,
         schema: "moonbit.slope.v1",
-        mode: opts.mode,
+        mode: opts.noncircular || opts.slip !== null ? "noncircular" : svgMode,
         output_path: opts.out,
         output_bytes: Buffer.byteLength(rendered, "utf8"),
       };
@@ -492,12 +615,16 @@ function main() {
   } else if (cmd === "render-html") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 30;
-    const rendered = core.render_html_report(
-      text,
-      slices,
-      opts.search,
-      opts.title
-    );
+    const rendered =
+      opts.noncircular || opts.slip !== null
+        ? core.render_noncircular_html(
+            text,
+            opts.slip || "",
+            slices,
+            opts.withGle,
+            opts.title
+          )
+        : core.render_html_report(text, slices, opts.search, opts.title);
     if (rendered.startsWith("{")) {
       writeStdoutAndExit(rendered + "\n", 2);
       return;

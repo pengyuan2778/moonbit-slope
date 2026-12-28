@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""36 real subprocess CLI contract tests exercising `tools/slope.cjs`."""
+"""46 real subprocess CLI contract tests exercising `tools/slope.cjs`."""
 
 from __future__ import annotations
 
@@ -393,7 +393,126 @@ def main() -> int:
     r = run_cli(["analyze", "--exclusive", str(EX / "fk77_dry.slope")])
     check("exclusive_without_out_exit_2", r.returncode == 2, f"rc={r.returncode}")
 
-    print(f"PASS All {passed}/36 Node.js CLI consumer contract tests passed!")
+    # 37. gle circular HalfSine + certified audit
+    r = run_cli(["gle", "--fn", "half_sine", str(EX / "fk77_dry.slope")])
+    obj_gle = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "gle_circular_half_sine",
+        r.returncode == 0
+        and obj_gle["ok"] is True
+        and obj_gle["audit"]["certified"] is True
+        and obj_gle["morgenstern_price"]["closure_gap"] < 1e-10
+        and obj_gle["morgenstern_price"]["moment_origin_invariance_err"] < 1e-11,
+        str(obj_gle)[:200],
+    )
+
+    # 38. gle Constant matches circular Spencer Fs identically (< 1e-11)
+    r = run_cli(["gle", "--fn", "constant", str(EX / "fk77_dry.slope")])
+    obj_gle_c = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "gle_constant_equals_spencer",
+        r.returncode == 0
+        and abs(obj_gle_c["morgenstern_price"]["fs"] - obj_si["analysis"]["spencer"]["fs"]) < 1e-11,
+        str(obj_gle_c)[:200],
+    )
+
+    # 39. noncircular reads embedded SLIP_SURFACE directly without --slip
+    r = run_cli(["noncircular", str(EX / "fk77_weak_layer_composite.slope")])
+    obj_nc_emb = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "noncircular_embedded_slip_surface",
+        r.returncode == 0
+        and obj_nc_emb["ok"] is True
+        and obj_nc_emb["audit"]["certified"] is True
+        and abs(obj_nc_emb["noncircular"]["spencer"]["fs"] - obj_nc["noncircular"]["spencer"]["fs"]) < 1e-12,
+        str(obj_nc_emb)[:200],
+    )
+
+    # 40. noncircular --search vertex optimization
+    r = run_cli([
+        "noncircular", "--search", "--method", "spencer", "--max-passes", "4",
+        "--slip", "6.0,6.096;11.0,5.2;20.0,5.2;29.0,5.5;36.0,11.0;43.0,18.288",
+        str(EX / "fk77_weak_layer.slope"),
+    ])
+    obj_nc_sr = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "noncircular_search_improves",
+        r.returncode == 0
+        and obj_nc_sr["ok"] is True
+        and obj_nc_sr["noncircular_search"]["improved"] is True
+        and obj_nc_sr["noncircular_search"]["critical_fs"] < obj_nc_sr["noncircular_search"]["initial_fs"],
+        str(obj_nc_sr)[:200],
+    )
+
+    # 41. gle --noncircular on embedded SLIP_SURFACE
+    r = run_cli(["gle", "--noncircular", "--fn", "half_sine", str(EX / "fk77_weak_layer_composite.slope")])
+    obj_gle_nc = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "gle_noncircular_half_sine",
+        r.returncode == 0
+        and obj_gle_nc["ok"] is True
+        and obj_gle_nc["surface_type"] == "noncircular"
+        and obj_gle_nc["audit"]["certified"] is True,
+        str(obj_gle_nc)[:200],
+    )
+
+    # 42. audit --noncircular pass (exit 0) and --min-fs 2.0 fail (exit 3)
+    r_ok = run_cli(["audit", "--noncircular", str(EX / "fk77_weak_layer_composite.slope")])
+    r_fail = run_cli(["audit", "--noncircular", "--min-fs", "2.0", str(EX / "fk77_weak_layer_composite.slope")])
+    check(
+        "audit_noncircular_exit_0_and_3",
+        r_ok.returncode == 0 and r_fail.returncode == 3,
+        f"ok={r_ok.returncode} fail={r_fail.returncode}",
+    )
+
+    # 43. yield-accel --noncircular on embedded SLIP_SURFACE
+    r = run_cli(["yield-accel", "--noncircular", "--method", "spencer", str(EX / "fk77_weak_layer_composite.slope")])
+    obj_ky_nc = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "yield_accel_noncircular",
+        r.returncode == 0
+        and obj_ky_nc["ok"] is True
+        and abs(obj_ky_nc["yield_acceleration"]["fs_at_yield"] - 1.0) < 1e-10,
+        str(obj_ky_nc)[:200],
+    )
+
+    # 44. render-svg & render-html --noncircular --with-gle
+    r_svg = run_cli(["render-svg", "--noncircular", "--with-gle", str(EX / "fk77_weak_layer_composite.slope")])
+    r_htm = run_cli(["render-html", "--noncircular", "--with-gle", str(EX / "fk77_weak_layer_composite.slope")])
+    s_svg = r_svg.stdout.decode("utf-8")
+    s_htm = r_htm.stdout.decode("utf-8")
+    check(
+        "render_noncircular_svg_and_html",
+        r_svg.returncode == 0
+        and s_svg.startswith("<svg ")
+        and "Morgenstern-Price (half_sine)" in s_svg
+        and r_htm.returncode == 0
+        and s_htm.startswith("<!DOCTYPE html>")
+        and "Non-Circular Composite" in s_htm,
+        s_svg[:120],
+    )
+
+    # 45. reliability FOSM and deterministic Monte Carlo
+    r_fosm = run_cli(["reliability", "--mode", "fosm", "--cov-c", "0.2", "--cov-phi", "0.1", str(EX / "fk77_dry.slope")])
+    r_mc = run_cli(["reliability", "--mode", "mc", "--samples", "50", "--seed", "777", str(EX / "fk77_dry.slope")])
+    obj_fosm = json.loads(r_fosm.stdout.decode("utf-8"))
+    obj_mc = json.loads(r_mc.stdout.decode("utf-8"))
+    check(
+        "reliability_fosm_and_mc",
+        r_fosm.returncode == 0
+        and obj_fosm["ok"] is True
+        and obj_fosm["reliability"]["beta_lognormal"] > 2.5
+        and r_mc.returncode == 0
+        and obj_mc["ok"] is True
+        and obj_mc["reliability"]["valid_samples"] == 50,
+        str(obj_fosm)[:200],
+    )
+
+    # 46. Whitespace-only numeric flag fails closed with exit 2
+    r = run_cli(["audit", "--min-fs", "   ", str(EX / "fk77_dry.slope")])
+    check("whitespace_numeric_flag_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+    print(f"PASS All {passed}/46 Node.js CLI consumer contract tests passed!")
     return 0
 
 

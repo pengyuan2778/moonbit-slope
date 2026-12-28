@@ -1,6 +1,6 @@
 ///|
 /// Safeguarded Brent-Dekker root finder for a continuous scalar function on bracket `[a, b]` with `f(a) * f(b) <= 0`.
-fn brent_root(
+pub fn brent_root(
   f : (Double) -> Double,
   a0 : Double,
   b0 : Double,

@@ -75,6 +75,12 @@ def main() -> int:
             assert 0.96 <= payload["acads_critical_fs"] <= 1.015
             assert 0.9 < payload["noncircular_spencer_fs"] < 1.65
             assert payload["noncircular_certified"] is True
+            assert 2.0 < payload["gle_dry_halfsine_fs"] < 2.15
+            assert 0.9 < payload["gle_nc_halfsine_fs"] < 1.65
+            assert payload["fosm_beta_lognormal"] > 2.5
+            assert 1.8 < payload["mc_mean_fs"] < 2.3
+            assert payload["nc_svg_len"] > 3000
+            assert payload["nc_html_len"] > 6000
             assert 0.15 < payload["phreatic_yield_kh"] < 0.40
             assert payload["drawdown_monotone"] is True
             assert payload["drainage_delta_spencer"] > 0.15
@@ -111,6 +117,10 @@ def main() -> int:
                 "unit_drift_fs",
                 "acads_critical_fs",
                 "noncircular_spencer_fs",
+                "gle_dry_halfsine_fs",
+                "gle_nc_halfsine_fs",
+                "fosm_beta_lognormal",
+                "mc_mean_fs",
                 "phreatic_yield_kh",
                 "drainage_delta_spencer",
             ):

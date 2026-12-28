@@ -228,6 +228,7 @@ test "purely cohesive undrained clay (phi=0) gives exact Fellenius == Bishop == 
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: Some({ xc: 20.0, yc: 34.0, radius: 26.0, }),
+    default_slip_surface: [],
   }
   let circ = match undrained.default_circle {
     Some(c) => c
@@ -272,6 +273,7 @@ test "purely frictional dry sand (c=0) satisfies infinite-slope lower bound and 
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: Some({ xc: 25.0, yc: 36.0, radius: 26.0, }),
+    default_slip_surface: [],
   }
   let circ = match sand.default_circle {
     Some(c) => c

@@ -171,3 +171,88 @@ test "readme non-circular weak-layer Spencer, seismic yield acceleration ky, and
   assert_true(sweep.points[0].spencer_fs > sweep.points[3].spencer_fs)
 }
 ```
+
+## 7. Morgenstern-Price (1965) GLE, Non-Circular Optimization & Probabilistic Reliability (`beta`, `P_f`)
+
+```mbt check
+///|
+test "readme Morgenstern-Price GLE HalfSine, non-circular search/HTML, and FOSM + Monte Carlo reliability" {
+  // 1. Morgenstern-Price (1965) GLE with HalfSine interslice function + independent audit
+  let dry = @slope.benchmark_fk77_dry()
+  let circ = match dry.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let disc = match @slope.slice_circle(dry, circ, num_slices=30) {
+    Ok(d) => d
+    Err(e) => fail(e.message())
+  }
+  let mp = match @slope.solve_morgenstern_price(disc, interslice_fn=HalfSine) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true(mp.closure_gap < 1.0e-10)
+  assert_true(mp.moment_origin_invariance_err < 1.0e-11)
+  assert_true(@slope.audit_morgenstern_price(dry, disc, mp).certified)
+
+  // 2. Embedded SLIP_SURFACE non-circular search + offline SVG/HTML report
+  let comp = @slope.benchmark_fk77_weak_layer_composite()
+  let nc_sr = match
+    @slope.search_critical_noncircular(
+      comp,
+      comp.default_slip_surface,
+      method_kind=Spencer,
+      num_slices=20,
+      max_passes=3,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let nc_cert = @slope.audit_noncircular(comp, nc_sr.analysis)
+  assert_true(nc_cert.certified)
+  let nc_svg = @slope.render_noncircular_section_svg(
+    comp,
+    nc_sr.analysis,
+    nc_cert,
+  )
+  assert_true(nc_svg.has_prefix("<svg "))
+
+  // 3. Duncan (2000) FOSM & deterministic SplitMix64 Monte Carlo reliability
+  let uncs : Array[@slope.LayerUncertainty] = [
+    {
+      layer_index: 0,
+      cov_cohesion: 0.2,
+      cov_friction: 0.1,
+      cov_unit_weight: 0.05,
+      cov_ru: 0.0,
+    },
+  ]
+  let fosm = match
+    @slope.analyze_reliability_fosm(
+      dry,
+      circ,
+      uncs,
+      method_kind=BishopSimplified,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true(fosm.beta_lognormal > 2.5 && fosm.pf_lognormal < 0.01)
+
+  let mc = match
+    @slope.analyze_reliability_mc(
+      dry,
+      circ,
+      uncs,
+      method_kind=BishopSimplified,
+      samples=40,
+      seed=20261228UL,
+      num_slices=20,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_eq(mc.valid_samples, 40)
+  assert_true(mc.mean_fs > 1.8 && mc.mean_fs < 2.3)
+}
+```

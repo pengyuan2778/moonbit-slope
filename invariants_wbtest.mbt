@@ -91,6 +91,7 @@ test "wb stratigraphic layer pinch-out yields exact vertical column weight integ
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: None,
+    default_slip_surface: [],
   }
   // At x=2, ground=12 < top_boundary_1=15 -> Upper layer pinched out, only Lower from y_base=8 to y=12 (h=4, gamma=22)
   let (w_toe, my_toe) = column_weight_and_moment(prof, 2.0, 8.0)
@@ -132,4 +133,83 @@ test "wb janbu_correction_f0 formula matches Abramson/Janbu (1956) curve" {
   let dl = disc.d_over_l
   let expected = 1.0 + 0.5 * (dl - 1.4 * dl * dl)
   assert_true((f0 - expected).abs() < 1.0e-14)
+}
+
+///|
+test "wb Morgenstern-Price GLE Constant f(x)=1 matches Spencer identically (< 1e-11) on circular and non-circular slips" {
+  for name in benchmark_names() {
+    let prof = match benchmark_by_name(name) {
+      Ok(p) => p
+      Err(e) => fail(e.message())
+    }
+    let circ = match prof.default_circle {
+      Some(c) => c
+      None => fail("missing circle")
+    }
+    let disc = match slice_circle(prof, circ, num_slices=30) {
+      Ok(d) => d
+      Err(e) => fail(e.message())
+    }
+    let sp = match solve_spencer(disc) {
+      Ok(r) => r
+      Err(e) => fail(name + " spencer: " + e.message())
+    }
+    let mp_const = match solve_morgenstern_price(disc, interslice_fn=Constant) {
+      Ok(r) => r
+      Err(e) => fail(name + " mp_const: " + e.message())
+    }
+    assert_true((mp_const.fs - sp.fs).abs() < 1.0e-11)
+    assert_true((mp_const.equivalent_theta_deg - sp.theta_deg).abs() < 1.0e-10)
+    assert_true(mp_const.force_x_residual_rel < 1.0e-11)
+    assert_true(mp_const.force_y_residual_rel < 1.0e-11)
+    assert_true(mp_const.moment_residual_rel < 1.0e-11)
+    assert_true(mp_const.moment_origin_invariance_err < 1.0e-11)
+
+    // Half-sine Morgenstern-Price (1965) rigorous closure & origin invariance
+    let mp_hs = match solve_morgenstern_price(disc, interslice_fn=HalfSine) {
+      Ok(r) => r
+      Err(e) => fail(name + " mp_hs: " + e.message())
+    }
+    assert_true(mp_hs.closure_gap < 1.0e-10)
+    assert_true(mp_hs.force_x_residual_rel < 1.0e-11)
+    assert_true(mp_hs.force_y_residual_rel < 1.0e-11)
+    assert_true(mp_hs.moment_residual_rel < 1.0e-11)
+    assert_true(mp_hs.moment_origin_invariance_err < 1.0e-11)
+    let m = mp_hs.interslice_e_kn.length()
+    assert_true(mp_hs.interslice_e_kn[0].abs() < 1.0e-10)
+    assert_true(mp_hs.interslice_e_kn[m - 1].abs() < 1.0e-9)
+    assert_true(mp_hs.interslice_x_kn[0].abs() < 1.0e-10)
+    assert_true(mp_hs.interslice_x_kn[m - 1].abs() < 1.0e-10)
+  }
+
+  // Non-circular composite weak-layer slope: Constant == Spencer (< 1e-11) + HalfSine rigorous closure
+  let weak = benchmark_fk77_weak_layer()
+  let nc_disc = match
+    slice_noncircular(weak, benchmark_fk77_composite_slip(), num_slices=30) {
+    Ok(d) => d
+    Err(e) => fail(e.message())
+  }
+  let nc_sp = match solve_spencer_noncircular(nc_disc) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let nc_mp_const = match
+    solve_morgenstern_price_noncircular(nc_disc, interslice_fn=Constant) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true((nc_mp_const.fs - nc_sp.fs).abs() < 1.0e-11)
+  assert_true(
+    (nc_mp_const.equivalent_theta_deg - nc_sp.theta_deg).abs() < 1.0e-10,
+  )
+  let nc_mp_hs = match
+    solve_morgenstern_price_noncircular(nc_disc, interslice_fn=HalfSine) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true(nc_mp_hs.closure_gap < 1.0e-10)
+  assert_true(nc_mp_hs.force_x_residual_rel < 1.0e-11)
+  assert_true(nc_mp_hs.force_y_residual_rel < 1.0e-11)
+  assert_true(nc_mp_hs.moment_residual_rel < 1.0e-11)
+  assert_true(nc_mp_hs.moment_origin_invariance_err < 1.0e-11)
 }

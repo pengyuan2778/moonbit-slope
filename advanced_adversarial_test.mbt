@@ -514,6 +514,7 @@ test "negative-control audit P0-5: steep high-friction toe violating Bishop m_al
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: Some({ xc: 25.0, yc: 22.0, radius: 17.0, }),
+    default_slip_surface: [],
   }
   let circ = match steep_prof.default_circle {
     Some(c) => c
@@ -566,6 +567,7 @@ test "negative-control audit P0-5: cohesionless slope with artesian pore pressur
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: Some({ xc: 20.0, yc: 36.0, radius: 27.0, }),
+    default_slip_surface: [],
   }
   let circ = match artesian.default_circle {
     Some(c) => c
@@ -720,6 +722,7 @@ test "combined worst-case multi-hazard stress test (3 layers, pinch-out, phreati
     tension_crack: Some({ depth_m: 1.4, water_depth_m: 0.7, }),
     seismic: { kh: 0.12, kv: -0.04, },
     default_circle: Some({ xc: 34.0, yc: 36.0, radius: 27.5, }),
+    default_slip_surface: [],
   }
   let circ = match stress.default_circle {
     Some(c) => c
@@ -825,4 +828,339 @@ test "audit_noncircular enforces min_required_fs and require_all_slices_positive
   }
   let c_ok = @slope.audit_noncircular(prof, an, config=cfg_ok)
   assert_true(c_ok.certified)
+}
+
+///|
+test "SLIP_SURFACE parses and round-trips across SI, Imperial, and JSON with < 1e-12 Fs drift" {
+  let comp = @slope.benchmark_fk77_weak_layer_composite()
+  let si_txt = @slope.serialize_slope(comp, units=SI)
+  assert_true(si_txt.contains("SLIP_SURFACE"))
+  let imp_txt = @slope.serialize_slope(comp, units=Imperial)
+  assert_true(imp_txt.contains("UNITS IMPERIAL"))
+  assert_true(imp_txt.contains("SLIP_SURFACE"))
+
+  let p_si = match @slope.parse_slope(si_txt) {
+    Ok(p) => p
+    Err(e) => fail(e.message())
+  }
+  let p_imp = match @slope.parse_slope(imp_txt) {
+    Ok(p) => p
+    Err(e) => fail(e.message())
+  }
+  assert_eq(p_si.default_slip_surface.length(), 7)
+  assert_eq(p_imp.default_slip_surface.length(), 7)
+
+  let a_si = match
+    @slope.analyze_noncircular(p_si, p_si.default_slip_surface, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let a_imp = match
+    @slope.analyze_noncircular(p_imp, p_imp.default_slip_surface, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  assert_true((a_si.spencer.fs - a_imp.spencer.fs).abs() < 1.0e-12)
+  assert_true(
+    (a_si.janbu.corrected_fs - a_imp.janbu.corrected_fs).abs() < 1.0e-12,
+  )
+
+  // JSON slip_surface Imperial round-trip
+  let json_nc =
+    #|{
+    #|  "name": "JSON Composite",
+    #|  "units": "SI",
+    #|  "ground": [[0, 6.096], [9.144, 6.096], [33.528, 18.288], [54.864, 18.288]],
+    #|  "layers": [{"name": "Soil", "cohesion": 28.7, "friction_deg": 20.0, "unit_weight": 18.85}],
+    #|  "slip_surface": [[5.5, 6.096], [15.0, 4.5], [30.0, 6.0], [42.5, 18.288]]
+    #|}
+  let p_j = match @slope.parse_slope(json_nc) {
+    Ok(p) => p
+    Err(e) => fail(e.message())
+  }
+  assert_eq(p_j.default_slip_surface.length(), 4)
+}
+
+///|
+test "Morgenstern-Price GLE supports all 4 interslice functions, mirror symmetry, and strict audit" {
+  let prof = @slope.benchmark_fk77_phreatic()
+  let circ = match prof.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let disc = match @slope.slice_circle(prof, circ, num_slices=30) {
+    Ok(d) => d
+    Err(e) => fail(e.message())
+  }
+  let fns : FixedArray[@slope.IntersliceFunction] = [
+    Constant,
+    HalfSine,
+    ClippedSine,
+    Trapezoidal,
+  ]
+  for ifn in fns {
+    let mp = match @slope.solve_morgenstern_price(disc, interslice_fn=ifn) {
+      Ok(r) => r
+      Err(e) => fail(ifn.label() + ": " + e.message())
+    }
+    assert_true(mp.closure_gap < 1.0e-10)
+    assert_true(mp.force_x_residual_rel < 1.0e-11)
+    assert_true(mp.force_y_residual_rel < 1.0e-11)
+    assert_true(mp.moment_residual_rel < 1.0e-11)
+    assert_true(mp.moment_origin_invariance_err < 1.0e-11)
+    let cert = @slope.audit_morgenstern_price(prof, disc, mp)
+    assert_true(cert.certified)
+  }
+
+  // Tampered Morgenstern-Price Fs and NaN lambda MUST fail audit_morgenstern_price
+  let mp_hs = match
+    @slope.solve_morgenstern_price(disc, interslice_fn=HalfSine) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let bad_mp : @slope.MorgensternPriceResult = { ..mp_hs, fs: mp_hs.fs + 0.05, }
+  assert_eq(@slope.audit_morgenstern_price(prof, disc, bad_mp).certified, false)
+  let nan_val = 0.0 / 0.0
+  let nan_mp : @slope.MorgensternPriceResult = { ..mp_hs, lambda: nan_val, }
+  assert_eq(@slope.audit_morgenstern_price(prof, disc, nan_mp).certified, false)
+}
+
+///|
+test "negative-control audit P0-5: NaN injection and tampered Janbu F0 fail audit_analysis and audit_noncircular" {
+  let nan_val = 0.0 / 0.0
+  let prof = @slope.benchmark_fk77_dry()
+  let circ = match prof.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let an = match @slope.analyze_circle(prof, circ, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  // Inject NaN into closure_gap and Spencer fs
+  let nan_gap : @slope.StabilityAnalysis = {
+    ..an,
+    spencer: { ..an.spencer, closure_gap: nan_val, },
+  }
+  assert_eq(@slope.audit_analysis(prof, nan_gap).certified, false)
+
+  // Tamper Janbu F0 independently -> audit_analysis MUST catch horizontal force residual
+  let bad_janbu : @slope.StabilityAnalysis = {
+    ..an,
+    janbu: { ..an.janbu, uncorrected_fs: an.janbu.uncorrected_fs + 0.08, },
+  }
+  assert_eq(@slope.audit_analysis(prof, bad_janbu).certified, false)
+
+  // Non-circular NaN Spencer & tampered Janbu F0 MUST fail audit_noncircular
+  let weak = @slope.benchmark_fk77_weak_layer_composite()
+  let nc = match
+    @slope.analyze_noncircular(weak, weak.default_slip_surface, num_slices=25) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let nc_nan : @slope.NonCircularAnalysis = {
+    ..nc,
+    spencer: { ..nc.spencer, fs: nan_val, },
+  }
+  assert_eq(@slope.audit_noncircular(weak, nc_nan).certified, false)
+  let nc_bad_j : @slope.NonCircularAnalysis = {
+    ..nc,
+    janbu: { ..nc.janbu, uncorrected_fs: nc.janbu.uncorrected_fs + 0.1, },
+  }
+  assert_eq(@slope.audit_noncircular(weak, nc_bad_j).certified, false)
+}
+
+///|
+test "search_critical_noncircular pulls suboptimal composite vertices toward weak seam and lowers Fs" {
+  let weak = @slope.benchmark_fk77_weak_layer()
+  // Suboptimal initial surface sitting mostly in stronger upper clay (y ~ 5.2 m, above weak seam y = 4.572 m)
+  let rough_slip : Array[@slope.Point2D] = [
+    { x: 6.0, y: 6.096, },
+    { x: 11.0, y: 5.2, },
+    { x: 20.0, y: 5.2, },
+    { x: 29.0, y: 5.5, },
+    { x: 36.0, y: 11.0, },
+    { x: 43.0, y: 18.288, },
+  ]
+  let sr = match
+    @slope.search_critical_noncircular(
+      weak,
+      rough_slip,
+      method_kind=Spencer,
+      num_slices=20,
+      max_passes=5,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true(sr.improved)
+  assert_true(sr.critical_fs < sr.initial_fs - 0.1)
+  assert_true(@slope.audit_noncircular(weak, sr.analysis).certified)
+  assert_true(sr.analysis.moment_origin_invariance_err < 1.0e-10)
+}
+
+///|
+test "non-circular yield acceleration ky, drawdown sweep, and offline SVG/HTML reporting work end-to-end" {
+  let weak = @slope.benchmark_fk77_weak_layer_composite()
+  let ky_nc = match
+    @slope.solve_yield_acceleration_noncircular(
+      weak,
+      weak.default_slip_surface,
+      method_kind=Spencer,
+      num_slices=25,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_eq(ky_nc.already_unstable, false)
+  assert_true((ky_nc.fs_at_yield - 1.0).abs() < 1.0e-10)
+  assert_true(ky_nc.yield_kh > 0.05 && ky_nc.yield_kh < 0.35)
+
+  // Non-circular drawdown sweep on phreatic slope
+  let wet = @slope.benchmark_fk77_phreatic()
+  let sw_nc = match
+    @slope.sweep_water_table_noncircular(
+      wet,
+      @slope.benchmark_fk77_composite_slip(),
+      [-3.0, 0.0, 2.0],
+      num_slices=25,
+    ) {
+    Ok(s) => s
+    Err(e) => fail(e.message())
+  }
+  assert_eq(sw_nc.points.length(), 3)
+  assert_true(sw_nc.monotone_decreasing_with_rise)
+  assert_true(sw_nc.points[0].spencer_fs > sw_nc.points[2].spencer_fs)
+
+  // Non-circular SVG & HTML5 report with embedded Morgenstern-Price HalfSine
+  let nc = match
+    @slope.analyze_noncircular(weak, weak.default_slip_surface, num_slices=25) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let cert = @slope.audit_noncircular(weak, nc)
+  let mp = match
+    @slope.solve_morgenstern_price_noncircular(
+      nc.discretization,
+      interslice_fn=HalfSine,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let svg = @slope.render_noncircular_section_svg(
+    weak,
+    nc,
+    cert,
+    gle=mp,
+    title="Weak Seam <Test>",
+  )
+  assert_true(svg.has_prefix("<svg "))
+  assert_true(svg.contains("Weak Seam &lt;Test&gt;"))
+  assert_true(svg.contains("Morgenstern-Price (half_sine)"))
+  assert_true(svg.contains("AUDIT CERTIFIED"))
+  let html = @slope.render_noncircular_report_html(weak, nc, cert, gle=mp)
+  assert_true(html.has_prefix("<!DOCTYPE html>"))
+  assert_true(html.contains("Morgenstern-Price (half_sine)"))
+  assert_true(html.contains(cert.canonical_sha256_hex))
+}
+
+///|
+test "normal_cdf achieves < 1e-13 accuracy and FOSM + SplitMix64 Monte Carlo reliability are consistent and deterministic" {
+  // Exact standard normal CDF identities & known quantiles
+  assert_true((@slope.normal_cdf(0.0) - 0.5).abs() < 1.0e-15)
+  assert_true((@slope.normal_cdf(1.959963984540054) - 0.975).abs() < 1.0e-13)
+  assert_true((@slope.normal_cdf(-1.959963984540054) - 0.025).abs() < 1.0e-13)
+  assert_true(
+    (@slope.normal_cdf(3.0) + @slope.normal_cdf(-3.0) - 1.0).abs() < 1.0e-14,
+  )
+  assert_true(
+    (@slope.normal_cdf(4.5) + @slope.normal_cdf(-4.5) - 1.0).abs() < 1.0e-14,
+  )
+  assert_true(
+    (@slope.normal_cdf(-4.0) - 0.00003167124183311992).abs() < 1.0e-14,
+  )
+
+  let dry = @slope.benchmark_fk77_dry()
+  let circ = match dry.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let uncs_low : Array[@slope.LayerUncertainty] = [
+    {
+      layer_index: 0,
+      cov_cohesion: 0.15,
+      cov_friction: 0.08,
+      cov_unit_weight: 0.04,
+      cov_ru: 0.0,
+    },
+  ]
+  let uncs_high : Array[@slope.LayerUncertainty] = [
+    {
+      layer_index: 0,
+      cov_cohesion: 0.30,
+      cov_friction: 0.15,
+      cov_unit_weight: 0.07,
+      cov_ru: 0.0,
+    },
+  ]
+  let f_lo = match
+    @slope.analyze_reliability_fosm(
+      dry,
+      circ,
+      uncs_low,
+      method_kind=BishopSimplified,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let f_hi = match
+    @slope.analyze_reliability_fosm(
+      dry,
+      circ,
+      uncs_high,
+      method_kind=BishopSimplified,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let mut share_sum = 0.0
+  for item in f_lo.sensitivities {
+    share_sum = share_sum + item.variance_share_pct
+  }
+  assert_true((share_sum - 100.0).abs() < 1.0e-11)
+  assert_true(f_lo.beta_lognormal > f_hi.beta_lognormal)
+  assert_true(f_lo.pf_lognormal < f_hi.pf_lognormal)
+
+  // Deterministic Monte Carlo repeatability & consistency with FOSM
+  let mc1 = match
+    @slope.analyze_reliability_mc(
+      dry,
+      circ,
+      uncs_low,
+      method_kind=BishopSimplified,
+      samples=120,
+      seed=12345UL,
+      num_slices=20,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  let mc2 = match
+    @slope.analyze_reliability_mc(
+      dry,
+      circ,
+      uncs_low,
+      method_kind=BishopSimplified,
+      samples=120,
+      seed=12345UL,
+      num_slices=20,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_eq(mc1.mean_fs, mc2.mean_fs)
+  assert_eq(mc1.std_fs, mc2.std_fs)
+  assert_eq(mc1.p50_fs, mc2.p50_fs)
+  assert_true((mc1.mean_fs - f_lo.mean_fs).abs() < 0.08)
+  assert_true(mc1.p05_fs < mc1.p50_fs && mc1.p50_fs < mc1.p95_fs)
 }

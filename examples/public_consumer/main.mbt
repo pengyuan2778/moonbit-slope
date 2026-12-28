@@ -71,11 +71,11 @@ fn main {
     }
   }
 
-  let weak = @slope.benchmark_fk77_weak_layer()
+  let weak = @slope.benchmark_fk77_weak_layer_composite()
   let nc = match
     @slope.analyze_noncircular(
       weak,
-      @slope.benchmark_fk77_composite_slip(),
+      weak.default_slip_surface,
       num_slices=30,
     ) {
     Ok(a) => a
@@ -85,6 +85,82 @@ fn main {
     }
   }
   let nc_cert = @slope.audit_noncircular(weak, nc)
+  let gle_dry = match
+    @slope.solve_morgenstern_price(a_dry.discretization, interslice_fn=HalfSine) {
+    Ok(g) => g
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
+  let gle_nc = match
+    @slope.solve_morgenstern_price_noncircular(
+      nc.discretization,
+      interslice_fn=HalfSine,
+    ) {
+    Ok(g) => g
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
+  let nc_svg = @slope.render_noncircular_section_svg(
+    weak,
+    nc,
+    nc_cert,
+    gle=gle_nc,
+  )
+  let nc_html = @slope.render_noncircular_report_html(
+    weak,
+    nc,
+    nc_cert,
+    gle=gle_nc,
+  )
+  let fosm = match
+    @slope.analyze_reliability_fosm(
+      dry,
+      c_dry,
+      [
+        {
+          layer_index: 0,
+          cov_cohesion: 0.2,
+          cov_friction: 0.1,
+          cov_unit_weight: 0.05,
+          cov_ru: 0.0,
+        },
+      ],
+      method_kind=BishopSimplified,
+    ) {
+    Ok(r) => r
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
+  let mc = match
+    @slope.analyze_reliability_mc(
+      dry,
+      c_dry,
+      [
+        {
+          layer_index: 0,
+          cov_cohesion: 0.2,
+          cov_friction: 0.1,
+          cov_unit_weight: 0.05,
+          cov_ru: 0.0,
+        },
+      ],
+      method_kind=BishopSimplified,
+      samples=40,
+      seed=20261228UL,
+      num_slices=20,
+    ) {
+    Ok(r) => r
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
 
   let wet = @slope.benchmark_fk77_phreatic()
   let drn = @slope.benchmark_fk77_phreatic_drained()
@@ -156,6 +232,12 @@ fn main {
     "acads_critical_fs": ToJson::to_json(sr.critical_fs),
     "noncircular_spencer_fs": ToJson::to_json(nc.spencer.fs),
     "noncircular_certified": ToJson::to_json(nc_cert.certified),
+    "gle_dry_halfsine_fs": ToJson::to_json(gle_dry.fs),
+    "gle_nc_halfsine_fs": ToJson::to_json(gle_nc.fs),
+    "fosm_beta_lognormal": ToJson::to_json(fosm.beta_lognormal),
+    "mc_mean_fs": ToJson::to_json(mc.mean_fs),
+    "nc_svg_len": ToJson::to_json(nc_svg.length()),
+    "nc_html_len": ToJson::to_json(nc_html.length()),
     "phreatic_yield_kh": ToJson::to_json(ky.yield_kh),
     "drawdown_monotone": ToJson::to_json(sweep.monotone_decreasing_with_rise),
     "drainage_delta_spencer": ToJson::to_json(diff.delta_spencer),

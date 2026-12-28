@@ -997,6 +997,7 @@ pub fn audit_noncircular(
   }
   let w_scale = if indep_w > 1.0e-9 { indep_w } else { 1.0 }
   let weight_rel_err = (slice_sum_w - indep_w).abs() / w_scale
+  let disc_sum_err = (disc.total_weight_kn - slice_sum_w).abs() / w_scale
   if indep_w <= 0.0 || !is_finite(weight_rel_err) {
     findings.push("Non-positive or non-finite total soil mass")
   } else if weight_rel_err > 1.0e-3 {
@@ -1005,89 +1006,182 @@ pub fn audit_noncircular(
       weight_rel_err.to_string(),
     )
   }
+  if !is_finite(disc_sum_err) || disc_sum_err > 1.0e-12 {
+    findings.push(
+      "Non-circular total_weight_kn disagrees with sum of slice weights: " +
+      disc_sum_err.to_string(),
+    )
+  }
+
+  // Independent re-verification of non-circular Janbu horizontal force balance and m_alpha guard
+  let fj0 = analysis.janbu.uncorrected_fs
+  let mut indep_j_min_ma = 1.0e30
+  let mut indep_j_min_neff = 1.0e30
+  if !is_finite(fj0) ||
+    fj0 <= 0.0 ||
+    !is_finite(analysis.janbu.corrected_fs) ||
+    analysis.janbu.corrected_fs <= 0.0 {
+    findings.push(
+      "Non-circular Janbu F_0 or corrected F_s is non-finite or <= 0",
+    )
+  } else {
+    let mut j_hdrv = disc.crack_water_force_kn
+    let mut j_num = 0.0
+    for s in disc.slices {
+      let sin_a = @math.sin(s.alpha_rad)
+      let cos_a = @math.cos(s.alpha_rad)
+      let tan_a = @math.tan(s.alpha_rad)
+      let tan_phi = @math.tan(s.friction_deg * DEG_TO_RAD)
+      j_hdrv = j_hdrv + s.effective_vertical_kn * tan_a + s.seismic_horiz_kn
+      let ma = cos_a + sin_a * tan_phi / fj0
+      if ma < indep_j_min_ma {
+        indep_j_min_ma = ma
+      }
+      j_num = j_num +
+        (
+          s.cohesion_kpa * s.width +
+          (s.effective_vertical_kn - s.pore_pressure_kpa * s.width) * tan_phi
+        ) /
+        (cos_a * ma)
+      let n_eff_j = (
+          s.effective_vertical_kn -
+          s.pore_pressure_kpa * s.width -
+          s.cohesion_kpa * s.base_length * sin_a / fj0
+        ) /
+        ma
+      if n_eff_j < indep_j_min_neff {
+        indep_j_min_neff = n_eff_j
+      }
+    }
+    let j_res_rel = if is_finite(j_hdrv) && j_hdrv.abs() > 1.0e-9 {
+      (j_num / fj0 - j_hdrv).abs() / j_hdrv.abs()
+    } else {
+      1.0
+    }
+    if !is_finite(indep_j_min_ma) || indep_j_min_ma < cfg.min_m_alpha {
+      findings.push(
+        "Non-circular Janbu min m_alpha (" +
+        indep_j_min_ma.to_string() +
+        ") violates physical guard >= " +
+        cfg.min_m_alpha.to_string(),
+      )
+    }
+    if !is_finite(j_res_rel) || j_res_rel > cfg.max_force_residual_rel {
+      findings.push(
+        "Non-circular Janbu horizontal force residual (" +
+        j_res_rel.to_string() +
+        ") exceeds tolerance",
+      )
+    }
+  }
 
   let sp = analysis.spencer
-  let (fx_rel, fy_rel, mom_rel, sp_min_neff, _, _) = nc_spencer_cartesian_balance(
-    disc,
-    sp.fs,
-    sp.theta_deg * DEG_TO_RAD,
-    disc.ref_x,
-    disc.ref_y,
-  )
-  let (_, _, shifted_mom_rel, _, _, _) = nc_spencer_cartesian_balance(
-    disc,
-    sp.fs,
-    sp.theta_deg * DEG_TO_RAD,
-    disc.ref_x - 75.0,
-    disc.ref_y + 40.0,
-  )
-  // Re-evaluate normal force distribution independently
+  let sp_valid_inputs = is_finite(sp.fs) &&
+    sp.fs > 0.0 &&
+    is_finite(sp.theta_deg)
+  let mut fx_rel = 1.0
+  let mut fy_rel = 1.0
+  let mut mom_rel = 1.0
+  let mut shifted_mom_rel = 1.0
+  let mut sp_min_neff = 0.0
+  let mut sp_min_denom = 1.0e30
   let mut sp_sum_neff = 0.0
   let mut sp_neg_neff = 0.0
   let mut sp_tension_slices = 0
   let mut sp_noncohesive_tension = false
-  let top_idx = nc_upslope_index(disc)
-  let theta_rad = sp.theta_deg * DEG_TO_RAD
-  for i in 0..<n {
-    let s = disc.slices[i]
-    let sin_a = @math.sin(s.alpha_rad)
-    let cos_a = @math.cos(s.alpha_rad)
-    let tan_phi = @math.tan(s.friction_deg * DEG_TO_RAD)
-    let diff = s.alpha_rad - theta_rad
-    let cos_d = @math.cos(diff)
-    let sin_d = @math.sin(diff)
-    let denom = cos_d + sin_d * tan_phi / sp.fs
-    let h_ext = s.seismic_horiz_kn +
-      (if i == top_idx { disc.crack_water_force_kn } else { 0.0 })
-    let drv_t = s.effective_vertical_kn * sin_a + h_ext * cos_a
-    let res_avail = s.cohesion_kpa * s.base_length +
-      (s.effective_vertical_kn * cos_a - h_ext * sin_a - s.pore_force_kn) *
-      tan_phi
-    let q_i = (drv_t - res_avail / sp.fs) / denom
-    let n_eff = s.effective_vertical_kn * cos_a -
-      h_ext * sin_a -
-      s.pore_force_kn +
-      q_i * sin_d
-    sp_sum_neff = sp_sum_neff + n_eff
-    if n_eff < 0.0 {
-      sp_tension_slices = sp_tension_slices + 1
-      sp_neg_neff = sp_neg_neff + -n_eff
-      if s.cohesion_kpa <= 1.0e-9 || sin_a <= 0.0 {
-        sp_noncohesive_tension = true
+
+  if !sp_valid_inputs {
+    findings.push("Non-circular Spencer (F_s, theta) is non-finite or <= 0")
+  } else {
+    let (fx_r, fy_r, mom_r, sp_mn, _, _) = nc_spencer_cartesian_balance(
+      disc,
+      sp.fs,
+      sp.theta_deg * DEG_TO_RAD,
+      disc.ref_x,
+      disc.ref_y,
+    )
+    let (_, _, shifted_mr, _, _, _) = nc_spencer_cartesian_balance(
+      disc,
+      sp.fs,
+      sp.theta_deg * DEG_TO_RAD,
+      disc.ref_x - 75.0,
+      disc.ref_y + 40.0,
+    )
+    fx_rel = fx_r
+    fy_rel = fy_r
+    mom_rel = mom_r
+    shifted_mom_rel = shifted_mr
+    sp_min_neff = sp_mn
+    // Re-evaluate normal force distribution and Spencer denominator independently
+    let top_idx = nc_upslope_index(disc)
+    let theta_rad = sp.theta_deg * DEG_TO_RAD
+    for i in 0..<n {
+      let s = disc.slices[i]
+      let sin_a = @math.sin(s.alpha_rad)
+      let cos_a = @math.cos(s.alpha_rad)
+      let tan_phi = @math.tan(s.friction_deg * DEG_TO_RAD)
+      let diff = s.alpha_rad - theta_rad
+      let cos_d = @math.cos(diff)
+      let sin_d = @math.sin(diff)
+      let denom = cos_d + sin_d * tan_phi / sp.fs
+      if denom < sp_min_denom {
+        sp_min_denom = denom
+      }
+      let h_ext = s.seismic_horiz_kn +
+        (if i == top_idx { disc.crack_water_force_kn } else { 0.0 })
+      let drv_t = s.effective_vertical_kn * sin_a + h_ext * cos_a
+      let res_avail = s.cohesion_kpa * s.base_length +
+        (s.effective_vertical_kn * cos_a - h_ext * sin_a - s.pore_force_kn) *
+        tan_phi
+      let q_i = (drv_t - res_avail / sp.fs) / denom
+      let n_eff = s.effective_vertical_kn * cos_a -
+        h_ext * sin_a -
+        s.pore_force_kn +
+        q_i * sin_d
+      sp_sum_neff = sp_sum_neff + n_eff
+      if n_eff < 0.0 {
+        sp_tension_slices = sp_tension_slices + 1
+        sp_neg_neff = sp_neg_neff + -n_eff
+        if s.cohesion_kpa <= 1.0e-9 || sin_a <= 0.0 {
+          sp_noncohesive_tension = true
+        }
       }
     }
   }
 
-  if analysis.janbu.min_m_alpha < cfg.min_m_alpha {
+  if sp_valid_inputs &&
+    (!is_finite(sp_min_denom) || sp_min_denom < cfg.min_m_alpha) {
     findings.push(
-      "Janbu min m_alpha (" +
-      analysis.janbu.min_m_alpha.to_string() +
+      "Non-circular Spencer min denominator (" +
+      sp_min_denom.to_string() +
       ") violates physical guard >= " +
       cfg.min_m_alpha.to_string(),
     )
   }
-  if sp.closure_gap > cfg.max_spencer_closure_gap {
+  if !is_finite(sp.closure_gap) || sp.closure_gap > cfg.max_spencer_closure_gap {
     findings.push(
       "Non-circular Spencer |F_f - F_m| gap (" +
       sp.closure_gap.to_string() +
       ") exceeds tolerance",
     )
   }
-  if fx_rel > cfg.max_force_residual_rel {
+  if !is_finite(fx_rel) || fx_rel > cfg.max_force_residual_rel {
     findings.push(
       "Non-circular Spencer horizontal force residual (" +
       fx_rel.to_string() +
       ") exceeds tolerance",
     )
   }
-  if fy_rel > cfg.max_force_residual_rel {
+  if !is_finite(fy_rel) || fy_rel > cfg.max_force_residual_rel {
     findings.push(
       "Non-circular Spencer vertical force residual (" +
       fy_rel.to_string() +
       ") exceeds tolerance",
     )
   }
-  if mom_rel > cfg.max_moment_residual_rel ||
+  if !is_finite(mom_rel) ||
+    !is_finite(shifted_mom_rel) ||
+    mom_rel > cfg.max_moment_residual_rel ||
     shifted_mom_rel > cfg.max_moment_residual_rel {
     findings.push(
       "Non-circular Spencer moment residual (" +
@@ -1098,7 +1192,7 @@ pub fn audit_noncircular(
     )
   }
   if cfg.require_positive_net_normal {
-    if sp_sum_neff <= 0.0 {
+    if !is_finite(sp_sum_neff) || sp_sum_neff <= 0.0 {
       findings.push(
         "Non-circular Spencer net effective normal force sum(N') <= 0",
       )
@@ -1106,20 +1200,23 @@ pub fn audit_noncircular(
       findings.push(
         "Non-circular Spencer N' < 0 on a cohesionless or toe-zone slice",
       )
-    } else if sp_neg_neff / sp_sum_neff > cfg.max_cohesive_tension_ratio {
+    } else if !is_finite(sp_neg_neff) ||
+      sp_neg_neff / sp_sum_neff > cfg.max_cohesive_tension_ratio {
       findings.push(
         "Non-circular Spencer cohesive crest tension exceeds allowed ratio",
       )
     }
   }
-  if cfg.require_all_slices_positive_normal && sp_min_neff <= 0.0 {
+  if cfg.require_all_slices_positive_normal &&
+    (!is_finite(sp_min_neff) || sp_min_neff <= 0.0) {
     findings.push(
       "Non-circular Spencer min effective normal force N' <= 0 (" +
       sp_min_neff.to_string() +
       " kN/m)",
     )
   }
-  if cfg.min_required_fs > 0.0 && sp.fs < cfg.min_required_fs {
+  if cfg.min_required_fs > 0.0 &&
+    (!is_finite(sp.fs) || sp.fs < cfg.min_required_fs) {
     findings.push(
       "Non-circular Spencer F_s (" +
       sp.fs.to_string() +
@@ -1135,8 +1232,8 @@ pub fn audit_noncircular(
     slice_count: n,
     total_weight_kn: disc.total_weight_kn,
     independent_weight_rel_err: weight_rel_err,
-    bishop_min_m_alpha: analysis.janbu.min_m_alpha,
-    bishop_min_effective_normal_kn: analysis.janbu.min_effective_normal_kn,
+    bishop_min_m_alpha: indep_j_min_ma,
+    bishop_min_effective_normal_kn: indep_j_min_neff,
     bishop_moment_residual_rel: mom_rel,
     spencer_min_effective_normal_kn: sp_min_neff,
     spencer_net_effective_normal_kn: sp_sum_neff,
@@ -1152,4 +1249,281 @@ pub fn audit_noncircular(
     canonical_sha256_hex: sha,
     findings,
   }
+}
+
+///|
+fn clone_points(pts : Array[Point2D]) -> Array[Point2D] {
+  let out : Array[Point2D] = Array(capacity=pts.length())
+  for p in pts {
+    out.push({ x: p.x, y: p.y, })
+  }
+  out
+}
+
+///|
+fn eval_noncircular_trial(
+  profile : SlopeProfile,
+  slip : Array[Point2D],
+  method_kind : MethodKind,
+  num_slices : Int32,
+  min_span : Double,
+  min_depth : Double,
+) -> Double? {
+  let disc = match slice_noncircular(profile, slip, num_slices~) {
+    Ok(d) => d
+    Err(_) => return None
+  }
+  if (disc.x_entry - disc.x_exit).abs() < min_span ||
+    disc.max_depth_m < min_depth {
+    return None
+  }
+  match method_kind {
+    JanbuSimplified =>
+      match solve_janbu_noncircular(disc, tol=1.0e-9, max_iter=60) {
+        Ok(j) =>
+          if is_finite(j.corrected_fs) &&
+            j.corrected_fs > 0.05 &&
+            j.min_m_alpha >= 0.2 {
+            Some(j.corrected_fs)
+          } else {
+            None
+          }
+        Err(_) => None
+      }
+    _ =>
+      match solve_spencer_noncircular(disc, tol=1.0e-8, max_iter=60) {
+        Ok(sp) =>
+          if is_finite(sp.fs) &&
+            sp.fs > 0.05 &&
+            sp.min_denominator >= 0.2 &&
+            sp.closure_gap < 1.0e-7 {
+            Some(sp.fs)
+          } else {
+            None
+          }
+        Err(_) => None
+      }
+  }
+}
+
+///|
+/// Optimize a non-circular / composite piecewise-linear slip surface by multi-scale alternating vertex coordinate search
+/// (interior `(x, y)` coordinates and ground-snapped entry/exit endpoints) subject to strict kinematic and equilibrium guards.
+pub fn search_critical_noncircular(
+  profile : SlopeProfile,
+  initial_slip : Array[Point2D],
+  method_kind~ : MethodKind = Spencer,
+  num_slices~ : Int32 = 25,
+  max_passes~ : Int32 = 6,
+) -> Result[NonCircularSearchResult, SlopeError] {
+  match validate_profile(profile) {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  match method_kind {
+    JanbuSimplified | Spencer => ()
+    _ =>
+      return Err(
+        ValidationError(
+          "search_critical_noncircular supports JanbuSimplified or Spencer objective",
+        ),
+      )
+  }
+  if initial_slip.length() < 3 {
+    return Err(
+      ValidationError(
+        "search_critical_noncircular requires initial_slip with at least 3 vertices",
+      ),
+    )
+  }
+  if max_passes < 1 || max_passes > 20 {
+    return Err(ValidationError("max_passes must be in [1, 20]"))
+  }
+
+  let init_an = match analyze_noncircular(profile, initial_slip, num_slices~) {
+    Ok(a) => a
+    Err(e) => return Err(e)
+  }
+  let init_fs = match method_kind {
+    JanbuSimplified => init_an.janbu.corrected_fs
+    _ => init_an.spencer.fs
+  }
+
+  let g = profile.ground
+  let g_xmin = g[0].x
+  let g_xmax = g[g.length() - 1].x
+  let mut y_min_g = g[0].y
+  let mut y_max_g = g[0].y
+  for p in g {
+    if p.y < y_min_g {
+      y_min_g = p.y
+    }
+    if p.y > y_max_g {
+      y_max_g = p.y
+    }
+  }
+  let h = if y_max_g - y_min_g > 1.0 { y_max_g - y_min_g } else { 10.0 }
+  let y_floor = y_min_g - 1.5 * h
+  let min_span = 0.25 * h
+  let min_depth = 0.06 * h
+  let min_dx = 0.05 * h
+
+  let best_slip = clone_points(initial_slip)
+  let mut best_fs = init_fs
+  let mut evals = 1
+  let mut valid = 1
+  let m = best_slip.length()
+  let mut step_y = 0.16 * h
+  let mut step_x = 0.18 * h
+
+  for _ in 0..<max_passes {
+    let mut pass_improved = false
+    // 1. Perturb interior vertex elevations y[k] and horizontal positions x[k]
+    for k in 1..<(m - 1) {
+      let cur_x = best_slip[k].x
+      let cur_y = best_slip[k].y
+      let yg = eval_polyline(g, cur_x)
+      let y_hi = yg - 0.12
+      let y_deltas : FixedArray[Double] = [-step_y, step_y]
+      for dy in y_deltas {
+        let ny = cur_y + dy
+        if ny < y_floor || ny > y_hi {
+          continue
+        }
+        let cand = clone_points(best_slip)
+        cand[k] = { x: cur_x, y: ny, }
+        evals = evals + 1
+        match
+          eval_noncircular_trial(
+            profile, cand, method_kind, num_slices, min_span, min_depth,
+          ) {
+          Some(f_val) => {
+            valid = valid + 1
+            if f_val < best_fs - 1.0e-7 {
+              best_slip[k] = { x: cur_x, y: ny, }
+              best_fs = f_val
+              pass_improved = true
+              break
+            }
+          }
+          None => ()
+        }
+      }
+      // Perturb horizontal coordinate x[k] while preserving monotonicity and below-ground constraint
+      let x_lo = best_slip[k - 1].x + min_dx
+      let x_hi = best_slip[k + 1].x - min_dx
+      let x_deltas : FixedArray[Double] = [-step_x, step_x]
+      for dx in x_deltas {
+        let nx = best_slip[k].x + dx
+        if nx < x_lo || nx > x_hi {
+          continue
+        }
+        let yg_nx = eval_polyline(g, nx)
+        if best_slip[k].y > yg_nx - 0.12 {
+          continue
+        }
+        let cand = clone_points(best_slip)
+        cand[k] = { x: nx, y: best_slip[k].y, }
+        evals = evals + 1
+        match
+          eval_noncircular_trial(
+            profile, cand, method_kind, num_slices, min_span, min_depth,
+          ) {
+          Some(f_val) => {
+            valid = valid + 1
+            if f_val < best_fs - 1.0e-7 {
+              best_slip[k] = { x: nx, y: best_slip[k].y, }
+              best_fs = f_val
+              pass_improved = true
+              break
+            }
+          }
+          None => ()
+        }
+      }
+    }
+    // 2. Slide left and right endpoint vertices along ground surface
+    let end_indices : FixedArray[Int32] = [0, m - 1]
+    for eidx in end_indices {
+      let x_lo = if eidx == 0 {
+        g_xmin + 1.0e-3
+      } else {
+        best_slip[m - 2].x + min_dx
+      }
+      let x_hi = if eidx == 0 {
+        best_slip[1].x - min_dx
+      } else {
+        g_xmax - 1.0e-3
+      }
+      let x_deltas : FixedArray[Double] = [-step_x, step_x]
+      for dx in x_deltas {
+        let nx = best_slip[eidx].x + dx
+        if nx < x_lo || nx > x_hi {
+          continue
+        }
+        let ny = eval_polyline(g, nx)
+        let cand = clone_points(best_slip)
+        cand[eidx] = { x: nx, y: ny, }
+        evals = evals + 1
+        match
+          eval_noncircular_trial(
+            profile, cand, method_kind, num_slices, min_span, min_depth,
+          ) {
+          Some(f_val) => {
+            valid = valid + 1
+            if f_val < best_fs - 1.0e-7 {
+              best_slip[eidx] = { x: nx, y: ny, }
+              best_fs = f_val
+              pass_improved = true
+              break
+            }
+          }
+          None => ()
+        }
+      }
+    }
+    if !pass_improved {
+      step_y = step_y * 0.5
+      step_x = step_x * 0.5
+      if step_y < 0.01 * h && step_x < 0.01 * h {
+        break
+      }
+    }
+  }
+
+  let mut final_slip = best_slip
+  let mut final_an = init_an
+  let mut improved = false
+  if best_fs < init_fs - 1.0e-7 {
+    match analyze_noncircular(profile, best_slip, num_slices~) {
+      Ok(cand_an) => {
+        let cand_cert = audit_noncircular(profile, cand_an)
+        if cand_cert.certified {
+          final_an = cand_an
+          improved = true
+        } else {
+          final_slip = clone_points(initial_slip)
+        }
+      }
+      Err(_) => final_slip = clone_points(initial_slip)
+    }
+  } else {
+    final_slip = clone_points(initial_slip)
+  }
+
+  let final_fs = match method_kind {
+    JanbuSimplified => final_an.janbu.corrected_fs
+    _ => final_an.spencer.fs
+  }
+  Ok({
+    objective_method: method_kind,
+    initial_slip: clone_points(initial_slip),
+    initial_fs: init_fs,
+    critical_slip: final_slip,
+    critical_fs: final_fs,
+    evaluated_surfaces: evals,
+    valid_surfaces: valid,
+    improved,
+    analysis: final_an,
+  })
 }

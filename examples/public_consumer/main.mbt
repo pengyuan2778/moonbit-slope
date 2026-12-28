@@ -5,10 +5,21 @@ fn fail_json(msg : String) -> Unit {
 }
 
 ///|
+fn encode_utf16le_bom(s : String) -> Bytes {
+  let out : Array[Byte] = [b'\xFF', b'\xFE']
+  for i in 0..<s.length() {
+    let cu = s[i].to_int()
+    out.push((cu & 0xFF).to_byte())
+    out.push(((cu >> 8) & 0xFF).to_byte())
+  }
+  Bytes::from_array(out)
+}
+
+///|
 fn main {
   let dry = @slope.benchmark_fk77_dry()
   let imp_text = @slope.benchmark_fk77_dry_imperial_text()
-  let imp_prof = match @slope.parse_slope(imp_text) {
+  let imp_prof = match @slope.parse_slope_bytes(encode_utf16le_bom(imp_text)) {
     Ok(p) => p
     Err(e) => {
       fail_json(e.message())
@@ -60,6 +71,21 @@ fn main {
     }
   }
 
+  let weak = @slope.benchmark_fk77_weak_layer()
+  let nc = match
+    @slope.analyze_noncircular(
+      weak,
+      @slope.benchmark_fk77_composite_slip(),
+      num_slices=30,
+    ) {
+    Ok(a) => a
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
+  let nc_cert = @slope.audit_noncircular(weak, nc)
+
   let wet = @slope.benchmark_fk77_phreatic()
   let drn = @slope.benchmark_fk77_phreatic_drained()
   let cw = match wet.default_circle {
@@ -84,6 +110,20 @@ fn main {
     }
   }
   let diff = @slope.diff_analyses(wet, aw, drn, ad)
+  let ky = match @slope.solve_yield_acceleration(wet, cw, method_kind=Spencer) {
+    Ok(r) => r
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
+  let sweep = match @slope.sweep_water_table(wet, cw, [-3.0, 0.0, 1.5]) {
+    Ok(s) => s
+    Err(e) => {
+      fail_json(e.message())
+      return
+    }
+  }
 
   let seis = @slope.benchmark_seismic_embankment()
   let cs = match seis.default_circle {
@@ -114,6 +154,10 @@ fn main {
     "fk77_spencer_theta_deg": ToJson::to_json(a_dry.spencer.theta_deg),
     "unit_drift_fs": ToJson::to_json(unit_drift),
     "acads_critical_fs": ToJson::to_json(sr.critical_fs),
+    "noncircular_spencer_fs": ToJson::to_json(nc.spencer.fs),
+    "noncircular_certified": ToJson::to_json(nc_cert.certified),
+    "phreatic_yield_kh": ToJson::to_json(ky.yield_kh),
+    "drawdown_monotone": ToJson::to_json(sweep.monotone_decreasing_with_rise),
     "drainage_delta_spencer": ToJson::to_json(diff.delta_spencer),
     "drainage_within_gate": ToJson::to_json(diff.within_gate),
     "seismic_certified": ToJson::to_json(cert.certified),

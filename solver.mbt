@@ -630,14 +630,14 @@ fn spencer_solve_at_theta(
 /// Solve rigorous Spencer's Method (1967) satisfying simultaneous force and moment equilibrium `(F_s, theta*)`.
 pub fn solve_spencer(
   disc : SliceDiscretization,
-  tol~ : Double = 1.0e-11,
+  tol~ : Double = 1.0e-12,
   max_iter~ : Int32 = 100,
 ) -> Result[SpencerResult, SlopeError] {
   let n = disc.slices.length()
   if n == 0 {
     return Err(GeometryError("Discretization contains zero slices"))
   }
-  let inner_tol = if tol * 0.01 < 1.0e-13 { 1.0e-13 } else { tol * 0.01 }
+  let inner_tol = if tol * 0.01 < 1.0e-14 { 1.0e-14 } else { tol * 0.01 }
   // Sweep theta from -30 deg to +54 deg in 2 deg increments to collect curve & find best root bracket
   let curve : Array[SpencerCurvePoint] = []
   let mut has_prev = false

@@ -406,6 +406,158 @@ def solve_oracle(disc: dict) -> dict:
     }
 
 
+def discretize_noncircular(model: dict, slip_pts: list[tuple[float, float]], n_slices: int = 30) -> dict:
+    g = model["ground"]
+    xL, xR = slip_pts[0][0], slip_pts[-1][0]
+    yL, yR = interp_poly(g, xL), interp_poly(g, xR)
+    direction = "RightToLeft" if yR > yL else "LeftToRight"
+    sgn = 1.0 if direction == "RightToLeft" else -1.0
+    raw_xs = [xL, xR] + [p[0] for p in slip_pts if xL + 1e-7 < p[0] < xR - 1e-7]
+    dx_t = (xR - xL) / n_slices
+    raw_xs += [xL + k * dx_t for k in range(1, n_slices)]
+    raw_xs.sort()
+    xs = []
+    min_gap = (xR - xL) * 1e-5
+    for x in raw_xs:
+        if not xs or x - xs[-1] > min_gap:
+            xs.append(x)
+    xs[-1] = xR
+    kh, kv = model["seismic"]
+    has_wt = len(model["water_table"]) >= 2
+    slices = []
+    y_max_top = -1e30
+    for k in range(len(xs) - 1):
+        xl, xr = xs[k], xs[k + 1]
+        b = xr - xl
+        xm = 0.5 * (xl + xr)
+        y_top = interp_poly(g, xm)
+        y_max_top = max(y_max_top, y_top)
+        ybl = interp_poly(slip_pts, xl)
+        ybr = interp_poly(slip_pts, xr)
+        yb = 0.5 * (ybl + ybr)
+        dy = ybr - ybl
+        blen = math.hypot(b, dy)
+        cos_a = b / blen
+        sin_a = sgn * dy / blen
+        alpha = math.atan2(sin_a, cos_a)
+        xs_pan = np.linspace(xl, xr, 5)
+        ws, mys = [], []
+        for xp in xs_pan:
+            wx, myx = col_weight_moment(model, float(xp), interp_poly(slip_pts, float(xp)))
+            ws.append(wx)
+            mys.append(myx)
+        h_pan = b / 4.0
+        W = h_pan * (0.5 * ws[0] + ws[1] + ws[2] + ws[3] + 0.5 * ws[4])
+        My = h_pan * (0.5 * mys[0] + mys[1] + mys[2] + mys[3] + 0.5 * mys[4])
+        ycg = My / W if W > 1e-15 else 0.5 * (y_top + yb)
+        ly = model["layers"][layer_at(model, xm, yb)]
+        Q = sum(q * max(0.0, min(xr, xe) - max(xl, xs_s)) for _, xs_s, xe, q in model["surcharges"])
+        W_eff = (1.0 + kv) * W + Q
+        Fh = kh * W
+        u = 0.0
+        if has_wt:
+            yw = interp_poly(model["water_table"], xm)
+            if yw > yb:
+                u += model["water_gamma"] * (yw - yb)
+        if ly["ru"] > 0.0:
+            u += ly["ru"] * (W / b)
+        slices.append({
+            "xm": xm, "yb": yb, "b": b, "l": blen, "alpha": alpha, "sin_a": sin_a, "cos_a": cos_a,
+            "c": ly["c"], "phi": ly["phi"], "tphi": math.tan(math.radians(ly["phi"])),
+            "W": W, "W_eff": W_eff, "Fh": Fh, "ycg": ycg, "u": u, "U": u * blen,
+        })
+    ref_x = 0.5 * (xL + xR)
+    ref_y = y_max_top + (xR - xL)
+    ysL, ysR = interp_poly(slip_pts, xL), interp_poly(slip_pts, xR)
+    cdx, cdy = xR - xL, ysR - ysL
+    chord = math.hypot(cdx, cdy)
+    max_d = max(abs(cdx * (ysL - s["yb"]) - (xL - s["xm"]) * cdy) / chord for s in slices)
+    return {
+        "ref_x": ref_x, "ref_y": ref_y, "dir": direction, "sgn": sgn,
+        "slices": slices, "d_over_l": max_d / chord,
+    }
+
+
+def solve_noncircular_oracle(disc: dict) -> dict:
+    sl = disc["slices"]
+    rx, ry, sgn = disc["ref_x"], disc["ref_y"], disc["sgn"]
+    # 1. Janbu Simplified + f0
+    H_drv = sum(s["W_eff"] * math.tan(s["alpha"]) + s["Fh"] for s in sl)
+    f_lo_0 = max(
+        [0.05] + [-(s["sin_a"] * s["tphi"]) / max(1e-6, s["cos_a"] - 0.05) for s in sl if s["sin_a"] * s["tphi"] < 0]
+    ) * 1.001
+
+    def janbu_res(F: float) -> float:
+        return F * H_drv - sum(
+            (s["c"] * s["b"] + (s["W_eff"] - s["u"] * s["b"]) * s["tphi"])
+            / ((s["cos_a"] + s["sin_a"] * s["tphi"] / F) * s["cos_a"])
+            for s in sl
+        )
+
+    f0_fs = float(brentq(janbu_res, f_lo_0, 50.0, xtol=1e-14))
+    has_c = any(s["c"] > 1e-9 for s in sl)
+    has_phi = any(s["phi"] > 1e-9 for s in sl)
+    b1 = 0.69 if (has_c and not has_phi) else (0.31 if (not has_c and has_phi) else 0.50)
+    dl = min(max(disc["d_over_l"], 0.0), 0.35)
+    corr_f0 = 1.0 + b1 * (dl - 1.4 * dl * dl)
+
+    # 2. Generalized Non-Circular Spencer (1967/1973)
+    def spencer_at_theta(theta_deg: float) -> tuple[float, float]:
+        th = math.radians(theta_deg)
+        ct, st = math.cos(th), math.sin(th)
+        f_lo = 0.05
+        for s in sl:
+            cd = math.cos(s["alpha"] - th)
+            sd = math.sin(s["alpha"] - th)
+            if cd <= 0.05:
+                raise ValueError("singular")
+            if sd * s["tphi"] < 0:
+                f_lo = max(f_lo, -(sd * s["tphi"]) / (cd - 0.05))
+        f_lo *= 1.001
+
+        def eval_fm(F: float):
+            sq = sm = 0.0
+            for s in sl:
+                cd = math.cos(s["alpha"] - th)
+                sd = math.sin(s["alpha"] - th)
+                denom = cd + sd * s["tphi"] / F
+                drv = s["W_eff"] * s["sin_a"] + s["Fh"] * s["cos_a"]
+                res = s["c"] * s["l"] + (s["W_eff"] * s["cos_a"] - s["Fh"] * s["sin_a"] - s["U"]) * s["tphi"]
+                qi = (drv - res / F) / denom
+                ui = sgn * (s["xm"] - rx)
+                vi = ry - s["yb"]
+                vcg = ry - s["ycg"]
+                sq += qi
+                sm += qi * (vi * ct + ui * st) + s["Fh"] * (vcg - vi)
+            return sq, sm
+
+        ff = float(brentq(lambda F: eval_fm(F)[0], f_lo, 50.0, xtol=1e-14))
+        fm = float(brentq(lambda F: eval_fm(F)[1], f_lo, 50.0, xtol=1e-14))
+        return ff, fm
+
+    prev = None
+    br = None
+    for d in range(-28, 52, 2):
+        try:
+            ff, fm = spencer_at_theta(float(d))
+            gap = ff - fm
+            if prev is not None and prev[1] * gap <= 0.0:
+                br = (prev[0], float(d))
+                break
+            prev = (float(d), gap)
+        except Exception:
+            prev = None
+    assert br is not None
+    theta_star = float(brentq(lambda d: spencer_at_theta(d)[0] - spencer_at_theta(d)[1], br[0], br[1], xtol=1e-13))
+    ff_s, fm_s = spencer_at_theta(theta_star)
+    return {
+        "janbu_uncorrected_fs": f0_fs,
+        "janbu_corrected_fs": corr_f0 * f0_fs,
+        "spencer_fs": 0.5 * (ff_s + fm_s),
+        "spencer_theta_deg": theta_star,
+    }
+
+
 def artifact_cmd(target: str) -> list[str]:
     if target == "js":
         return ["node", str(ROOT / "_build" / "js" / "release" / "build" / "cmd" / "audit_suite" / "audit_suite.js")]
@@ -503,6 +655,80 @@ def main() -> int:
         f"PASS ACADS EX1(a) critical search: Bishop Fs = {sr['critical_fs']:.4f}, "
         f"Spencer Fs = {sr['analysis']['spencer']['fs']:.4f} (referee ~1.00, refined={sr['refined_used']})"
     )
+
+    # 6. Independent Non-Circular / Composite Weak-Layer Spencer & Janbu Oracle Verification (< 1e-11)
+    m_weak = parse_slope_file(ROOT / "examples" / "fk77_weak_layer.slope")
+    comp_slip = [
+        (5.5, 20.0 * FT_TO_M),
+        (9.5, 4.2),
+        (18.0, 4.2),
+        (28.0, 4.2),
+        (34.0, 9.5),
+        (39.0, 15.0),
+        (42.5, 60.0 * FT_TO_M),
+    ]
+    nc_disc = discretize_noncircular(m_weak, comp_slip, n_slices=30)
+    py_nc = solve_noncircular_oracle(nc_disc)
+    cp_nc = subprocess.run(
+        ["node", str(ROOT / "tools" / "slope.cjs"), "noncircular", "--slip", "fk77_composite", "--slices", "30", str(ROOT / "examples" / "fk77_weak_layer.slope")],
+        cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    mb_nc = json.loads(cp_nc.stdout)["noncircular"]
+    nc_janbu_err = abs(mb_nc["janbu"]["corrected_fs"] - py_nc["janbu_corrected_fs"])
+    nc_spen_err = abs(mb_nc["spencer"]["fs"] - py_nc["spencer_fs"])
+    nc_th_err = abs(mb_nc["spencer"]["theta_deg"] - py_nc["spencer_theta_deg"])
+    assert nc_janbu_err < 1e-11, f"Non-circular Janbu mismatch: {nc_janbu_err}"
+    assert nc_spen_err < 1e-11, f"Non-circular Spencer mismatch: {nc_spen_err}"
+    assert nc_th_err < 1e-10, f"Non-circular Spencer theta mismatch: {nc_th_err}"
+    max_fs_err = max(max_fs_err, nc_janbu_err, nc_spen_err)
+    max_theta_err = max(max_theta_err, nc_th_err)
+    print(
+        f"PASS Non-circular composite weak-layer oracle: Janbu={py_nc['janbu_corrected_fs']:.4f}, "
+        f"Spencer={py_nc['spencer_fs']:.4f} (th={py_nc['spencer_theta_deg']:.2f} deg) | "
+        f"max_Fs_err={max(nc_janbu_err, nc_spen_err):.2e}"
+    )
+
+    # 7. Independent Newmark Seismic Yield Acceleration k_y Oracle Verification via SciPy brentq (< 1e-11)
+    for bm_name in ("fk77_dry", "fk77_phreatic"):
+        m_base = parse_slope_file(ROOT / "examples" / f"{bm_name}.slope")
+
+        def spencer_fs_at_kh(kh: float) -> float:
+            m_k = dict(m_base)
+            m_k["seismic"] = (kh, 0.0)
+            return solve_oracle(discretize(m_k, 30))["spencer_fs"]
+
+        ky_oracle = float(brentq(lambda k: spencer_fs_at_kh(k) - 1.0, 0.0, 0.85, xtol=1e-13))
+        cp_ky = subprocess.run(
+            ["node", str(ROOT / "tools" / "slope.cjs"), "yield-accel", "--method", "spencer", "--slices", "30", str(ROOT / "examples" / f"{bm_name}.slope")],
+            cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+        mb_ky = json.loads(cp_ky.stdout)["yield_acceleration"]
+        ky_err = abs(mb_ky["yield_kh"] - ky_oracle)
+        fs_y_err = abs(mb_ky["fs_at_yield"] - 1.0)
+        assert ky_err < 1e-11, f"Yield acceleration mismatch on {bm_name}: {ky_err}"
+        assert fs_y_err < 1e-10, f"|Fs(ky) - 1.0| too large on {bm_name}: {fs_y_err}"
+        print(
+            f"PASS Yield acceleration k_y [{bm_name:14s}]: ky={ky_oracle:.6f} "
+            f"(|ky_err|={ky_err:.2e}, |Fs(ky)-1|={fs_y_err:.2e})"
+        )
+
+    # 8. Independent Water-Table Drawdown Sweep Oracle Verification (< 1e-11)
+    m_wet = parse_slope_file(ROOT / "examples" / "fk77_phreatic.slope")
+    offsets = [-4.0, -2.0, 0.0, 1.0, 2.0]
+    cp_dd = subprocess.run(
+        ["node", str(ROOT / "tools" / "slope.cjs"), "drawdown", "--offsets", "-4,-2,0,1,2", "--slices", "30", str(ROOT / "examples" / "fk77_phreatic.slope")],
+        cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    dd_pts = json.loads(cp_dd.stdout)["drawdown"]["points"]
+    max_dd_err = 0.0
+    for off, pt in zip(offsets, dd_pts):
+        m_sh = dict(m_wet)
+        m_sh["water_table"] = [(x, min(y + off, interp_poly(m_wet["ground"], x))) for x, y in m_wet["water_table"]]
+        py_sh = solve_oracle(discretize(m_sh, 30))
+        d_err = abs(pt["spencer_fs"] - py_sh["spencer_fs"])
+        max_dd_err = max(max_dd_err, d_err)
+        assert d_err < 1e-11, f"Drawdown mismatch at offset={off}: {d_err}"
+    print(f"PASS Water-table drawdown sweep (5 offsets): max Spencer Fs error = {max_dd_err:.3e}")
 
     print(
         f"PASS Independent Python+NumPy/SciPy Oracle complete: "

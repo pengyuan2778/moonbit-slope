@@ -130,3 +130,44 @@ test "readme audit certificate, cross-section SVG, and offline HTML report" {
   assert_true(html.contains(cert.canonical_sha256_hex))
 }
 ```
+
+## 6. Non-Circular Composite Slip, Newmark Yield Acceleration `k_y` & Drawdown Sweep
+
+```mbt check
+///|
+test "readme non-circular weak-layer Spencer, seismic yield acceleration ky, and water-table drawdown" {
+  // 1. Non-circular composite slip surface along Fredlund & Krahn weak clay seam
+  let weak = @slope.benchmark_fk77_weak_layer()
+  let comp = @slope.benchmark_fk77_composite_slip()
+  let nc = match @slope.analyze_noncircular(weak, comp, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  assert_true(nc.spencer.closure_gap < 1.0e-10)
+  assert_true(nc.moment_origin_invariance_err < 1.0e-11)
+  assert_true(@slope.audit_noncircular(weak, nc).certified)
+
+  // 2. Newmark seismic yield acceleration k_y where Spencer F_s(k_y) == 1.0
+  let wet = @slope.benchmark_fk77_phreatic()
+  let circ = match wet.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let ky = match
+    @slope.solve_yield_acceleration(wet, circ, method_kind=Spencer) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true((ky.fs_at_yield - 1.0).abs() < 1.0e-10)
+  assert_true(ky.yield_kh > 0.15 && ky.yield_kh < 0.4)
+
+  // 3. Water-table drawdown sensitivity sweep
+  let sweep = match
+    @slope.sweep_water_table(wet, circ, [-3.0, -1.5, 0.0, 1.5]) {
+    Ok(s) => s
+    Err(e) => fail(e.message())
+  }
+  assert_true(sweep.monotone_decreasing_with_rise)
+  assert_true(sweep.points[0].spencer_fs > sweep.points[3].spencer_fs)
+}
+```

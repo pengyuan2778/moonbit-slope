@@ -73,6 +73,10 @@ def main() -> int:
             assert 2.0 < payload["fk77_spencer_fs"] < 2.15
             assert payload["unit_drift_fs"] < 1e-12
             assert 0.96 <= payload["acads_critical_fs"] <= 1.015
+            assert 0.9 < payload["noncircular_spencer_fs"] < 1.65
+            assert payload["noncircular_certified"] is True
+            assert 0.15 < payload["phreatic_yield_kh"] < 0.40
+            assert payload["drawdown_monotone"] is True
             assert payload["drainage_delta_spencer"] > 0.15
             assert payload["drainage_within_gate"] is True
             assert payload["seismic_certified"] is True
@@ -82,15 +86,21 @@ def main() -> int:
             assert payload["html_len"] > 8000
             results[target] = payload
             print(
-                f"  PASS public_consumer [{target:7s}] | FK77 Spencer={payload['fk77_spencer_fs']:.4f} "
-                f"| ACADS={payload['acads_critical_fs']:.4f} | drift={payload['unit_drift_fs']:.2e} "
-                f"| sha256={payload['seismic_sha256'][:16]}"
+                f"  PASS public_consumer [{target:7s}] | FK77={payload['fk77_spencer_fs']:.4f} "
+                f"| NC={payload['noncircular_spencer_fs']:.4f} | ky={payload['phreatic_yield_kh']:.4f} "
+                f"| ACADS={payload['acads_critical_fs']:.4f} | drift={payload['unit_drift_fs']:.2e}"
             )
 
         base = results["js"]
         for t in ("wasm-gc", "native"):
             cur = results[t]
-            for k in ("drainage_within_gate", "seismic_certified", "seismic_sha256"):
+            for k in (
+                "noncircular_certified",
+                "drawdown_monotone",
+                "drainage_within_gate",
+                "seismic_certified",
+                "seismic_sha256",
+            ):
                 assert cur[k] == base[k], f"Cross-backend mismatch on {k}: js={base[k]} vs {t}={cur[k]}"
             for fk in (
                 "fk77_fellenius_fs",
@@ -100,6 +110,8 @@ def main() -> int:
                 "fk77_spencer_theta_deg",
                 "unit_drift_fs",
                 "acads_critical_fs",
+                "noncircular_spencer_fs",
+                "phreatic_yield_kh",
                 "drainage_delta_spencer",
             ):
                 assert abs(cur[fk] - base[fk]) < 1e-11, (

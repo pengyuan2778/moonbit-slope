@@ -441,3 +441,75 @@ pub(all) struct SlopeDiffReport {
   within_gate : Bool
   summary : String
 }
+
+///|
+/// Discretized vertical soil slices along a general non-circular / composite piecewise-linear slip surface.
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularDiscretization {
+  slip_surface : Array[Point2D]
+  direction : SlidingDirection
+  ref_x : Double
+  ref_y : Double
+  x_entry : Double
+  y_entry : Double
+  x_exit : Double
+  y_exit : Double
+  slices : Array[SliceData]
+  crack_water_force_kn : Double
+  crack_moment_arm_m : Double
+  total_weight_kn : Double
+  total_surcharge_kn : Double
+  total_pore_force_kn : Double
+  chord_length_m : Double
+  max_depth_m : Double
+  d_over_l : Double
+}
+
+///|
+/// Non-circular / composite slip surface stability solution (Janbu Simplified + f0 and rigorous Spencer's Method).
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularAnalysis {
+  profile_name : String
+  discretization : NonCircularDiscretization
+  janbu : JanbuResult
+  spencer : SpencerResult
+  moment_origin_invariance_err : Double
+}
+
+///|
+/// Newmark seismic yield acceleration result solving `F_s(k_h = k_y) = 1.0`.
+#derive(Debug, Eq, ToJson)
+pub(all) struct YieldAccelerationResult {
+  profile_name : String
+  method_kind : MethodKind
+  static_fs : Double
+  yield_kh : Double
+  kv_ratio : Double
+  fs_at_yield : Double
+  already_unstable : Bool
+  iterations : Int32
+  analysis_at_yield : StabilityAnalysis
+}
+
+///|
+/// Single water-table elevation offset point in a drawdown / seepage sensitivity sweep.
+#derive(Debug, Eq, ToJson)
+pub(all) struct DrawdownPoint {
+  offset_m : Double
+  total_pore_force_kn : Double
+  fellenius_fs : Double
+  bishop_fs : Double
+  janbu_fs : Double
+  spencer_fs : Double
+  spencer_theta_deg : Double
+  certified : Bool
+}
+
+///|
+/// Complete water-table drawdown sensitivity sweep across multiple elevation offsets.
+#derive(Debug, Eq, ToJson)
+pub(all) struct DrawdownSweepResult {
+  profile_name : String
+  points : Array[DrawdownPoint]
+  monotone_decreasing_with_rise : Bool
+}

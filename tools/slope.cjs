@@ -11,7 +11,10 @@ const HELP_TEXT = `moonbit-slope CLI (Pure MoonBit Geotechnical Slope Stability 
 Usage:
   node tools/slope.cjs --help
   node tools/slope.cjs analyze [--slices <n>] [--xc <m> --yc <m> --radius <m>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs noncircular --slip <x0,y0;x1,y1;...|fk77_composite> [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs search [--method <fellenius|bishop|janbu|spencer>] [--slices <n>] [--no-refine] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs yield-accel [--method <fellenius|bishop|janbu|spencer>] [--kv-ratio <r>] [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/slope.cjs drawdown --offsets <d1,d2,...> [--slices <n>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs benchmarks [--slices <n>] [--out <file> [--exclusive]]
   node tools/slope.cjs audit [--slices <n>] [--search] [--min-fs <v>] [--min-m-alpha <v>] [--strict-normal] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/slope.cjs diff [--slices <n>] [--search] [--max-drop <v>] [--min-delta <v>] [--out <file> [--exclusive]] <baseline> <modified>
@@ -19,10 +22,13 @@ Usage:
   node tools/slope.cjs render-html [--slices <n>] [--search] [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
 
 Options:
-  --stdin              Read .slope or JSON model strictly as UTF-8 from standard input (equivalent to '-')
+  --stdin              Read .slope or JSON model (UTF-8/BOM or UTF-16 LE/BE BOM) from stdin (equivalent to '-')
   --slices <n>         Number of vertical slices in [5, 500] (default: 30 for analyze/audit/diff, 25 for search)
   --xc/--yc/--radius   Override slip circle center and radius in SI meters (all three required together)
-  --method <m>         Search objective method: fellenius, bishop (default), janbu, or spencer
+  --slip <spec>        Piecewise-linear slip polyline 'x0,y0;x1,y1;...' in SI meters or 'fk77_composite'
+  --method <m>         Method: fellenius, bishop, janbu, or spencer
+  --kv-ratio <r>       Coupled vertical seismic ratio kv = r * kh in [-0.45, 0.45] (default: 0.0)
+  --offsets <csv>      Comma-separated water-table elevation offsets in meters (e.g. '-4,-2,0,1,2')
   --no-refine          Disable Nelder-Mead simplex refinement in critical circle search
   --search             Run critical circle search before audit, diff, render-svg, or render-html
   --min-fs <v>         Require Spencer F_s >= <v> in audit gate (default: 0.0)
@@ -40,7 +46,7 @@ JSON Schema:
 
 Exit codes:
   0  Success / equilibrium certified / diff gate passed
-  2  Usage, file I/O, invalid UTF-8, exclusive collision, parse/validation, or solver convergence error
+  2  Usage, file I/O, invalid UTF-8/UTF-16, exclusive collision, parse/validation, or solver convergence error
   3  Audit certification failed OR diff regression gate failed
 `;
 
@@ -61,17 +67,47 @@ function loadCore() {
   process.exit(2);
 }
 
-function decodeStrictUtf8(buf, label) {
+function decodeStrictTextBytes(buf, label) {
   if (buf.length === 0) {
     console.error(`Empty input from ${label}`);
     process.exit(2);
   }
-  if (
-    (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) ||
-    (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff)
-  ) {
-    console.error(`Unsupported UTF-16 encoding in ${label}; expected valid UTF-8`);
-    process.exit(2);
+  // Support UTF-16 LE BOM (FF FE) and UTF-16 BE BOM (FE FF) fail-closed
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    if ((buf.length - 2) % 2 !== 0) {
+      console.error(`Truncated UTF-16 LE input in ${label}: odd byte count`);
+      process.exit(2);
+    }
+    const dec = new TextDecoder("utf-16le", { fatal: true, ignoreBOM: false });
+    try {
+      const str = dec.decode(buf);
+      if (str.includes("\u0000")) {
+        console.error(`Null code unit not permitted in UTF-16 LE ${label}`);
+        process.exit(2);
+      }
+      return str;
+    } catch (err) {
+      console.error(`Invalid UTF-16 LE sequence in ${label}: ${err.message}`);
+      process.exit(2);
+    }
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    if ((buf.length - 2) % 2 !== 0) {
+      console.error(`Truncated UTF-16 BE input in ${label}: odd byte count`);
+      process.exit(2);
+    }
+    const dec = new TextDecoder("utf-16be", { fatal: true, ignoreBOM: false });
+    try {
+      const str = dec.decode(buf);
+      if (str.includes("\u0000")) {
+        console.error(`Null code unit not permitted in UTF-16 BE ${label}`);
+        process.exit(2);
+      }
+      return str;
+    } catch (err) {
+      console.error(`Invalid UTF-16 BE sequence in ${label}: ${err.message}`);
+      process.exit(2);
+    }
   }
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   try {
@@ -92,7 +128,7 @@ function readTextInput(argPath) {
       console.error(`Failed to read stdin: ${err.message}`);
       process.exit(2);
     }
-    return decodeStrictUtf8(raw, "stdin");
+    return decodeStrictTextBytes(raw, "stdin");
   }
   try {
     raw = fs.readFileSync(argPath);
@@ -100,7 +136,7 @@ function readTextInput(argPath) {
     console.error(`Failed to read file '${argPath}': ${err.message}`);
     process.exit(2);
   }
-  return decodeStrictUtf8(raw, `'${argPath}'`);
+  return decodeStrictTextBytes(raw, `'${argPath}'`);
 }
 
 function writeFileOutput(destPath, content, exclusive) {
@@ -193,7 +229,10 @@ function parseArgs(argv) {
     xc: null,
     yc: null,
     radius: null,
-    method: "bishop",
+    slip: null,
+    offsets: null,
+    kvRatio: 0.0,
+    method: null,
     noRefine: false,
     search: false,
     minFs: 0.0,
@@ -236,6 +275,12 @@ function parseArgs(argv) {
       opts.yc = parseFloatOpt(a, needVal(a));
     } else if (a === "--radius") {
       opts.radius = parseFloatOpt(a, needVal(a));
+    } else if (a === "--slip") {
+      opts.slip = needVal(a);
+    } else if (a === "--offsets") {
+      opts.offsets = needVal(a);
+    } else if (a === "--kv-ratio") {
+      opts.kvRatio = parseFloatOpt(a, needVal(a));
     } else if (a === "--method") {
       opts.method = needVal(a);
     } else if (a === "--min-fs") {
@@ -335,11 +380,42 @@ function main() {
       ),
       opts
     );
+  } else if (cmd === "noncircular") {
+    if (!opts.slip) {
+      console.error("noncircular requires --slip <x0,y0;x1,y1;...|fk77_composite>");
+      process.exit(2);
+    }
+    const text = resolveSingleInput(opts);
+    const slices = opts.slices !== null ? opts.slices : 30;
+    handleJsonEnvelope(
+      core.noncircular_json(text, opts.slip, slices),
+      opts
+    );
   } else if (cmd === "search") {
     const text = resolveSingleInput(opts);
     const slices = opts.slices !== null ? opts.slices : 25;
+    const method = opts.method || "bishop";
     handleJsonEnvelope(
-      core.search_json(text, opts.method, slices, !opts.noRefine),
+      core.search_json(text, method, slices, !opts.noRefine),
+      opts
+    );
+  } else if (cmd === "yield-accel") {
+    const text = resolveSingleInput(opts);
+    const slices = opts.slices !== null ? opts.slices : 30;
+    const method = opts.method || "spencer";
+    handleJsonEnvelope(
+      core.yield_accel_json(text, method, slices, opts.kvRatio),
+      opts
+    );
+  } else if (cmd === "drawdown") {
+    if (!opts.offsets) {
+      console.error("drawdown requires --offsets <d1,d2,...>");
+      process.exit(2);
+    }
+    const text = resolveSingleInput(opts);
+    const slices = opts.slices !== null ? opts.slices : 30;
+    handleJsonEnvelope(
+      core.drawdown_json(text, opts.offsets, slices),
       opts
     );
   } else if (cmd === "benchmarks") {

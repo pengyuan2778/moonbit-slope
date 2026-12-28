@@ -493,3 +493,213 @@ pub fn export_benchmark_text(name : String, units_str : String) -> String {
     }
   }
 }
+
+///|
+fn parse_slip_polyline_csv(
+  raw : String,
+) -> Result[Array[@slope.Point2D], @slope.SlopeError] {
+  if raw == "fk77_composite" {
+    return Ok(@slope.benchmark_fk77_composite_slip())
+  }
+  let pts : Array[@slope.Point2D] = []
+  for seg in raw.split(";") {
+    let trimmed = seg.trim().to_owned()
+    if trimmed.length() == 0 {
+      continue
+    }
+    let parts : Array[String] = []
+    for p in trimmed.split(",") {
+      let pt = p.trim().to_owned()
+      if pt.length() > 0 {
+        parts.push(pt)
+      }
+    }
+    if parts.length() != 2 {
+      return Err(
+        @slope.SlopeError::ParseError(
+          1,
+          "Slip polyline point must be 'x,y' separated by ';', got '" +
+          trimmed +
+          "'",
+        ),
+      )
+    }
+    let x = try @string.parse_double(parts[0][:]) catch {
+      _ =>
+        return Err(
+          @slope.SlopeError::ParseError(
+            1,
+            "Invalid slip x coordinate: '" + parts[0] + "'",
+          ),
+        )
+    } noraise {
+      v => v
+    }
+    let y = try @string.parse_double(parts[1][:]) catch {
+      _ =>
+        return Err(
+          @slope.SlopeError::ParseError(
+            1,
+            "Invalid slip y coordinate: '" + parts[1] + "'",
+          ),
+        )
+    } noraise {
+      v => v
+    }
+    pts.push({ x, y, })
+  }
+  if pts.length() < 2 {
+    return Err(
+      @slope.SlopeError::ValidationError(
+        "Non-circular slip polyline requires at least 2 points",
+      ),
+    )
+  }
+  Ok(pts)
+}
+
+///|
+fn parse_offsets_csv(raw : String) -> Result[Array[Double], @slope.SlopeError] {
+  let vals : Array[Double] = []
+  for seg in raw.split(",") {
+    let t = seg.trim().to_owned()
+    if t.length() == 0 {
+      continue
+    }
+    let v = try @string.parse_double(t[:]) catch {
+      _ =>
+        return Err(
+          @slope.SlopeError::ParseError(
+            1,
+            "Invalid drawdown offset number: '" + t + "'",
+          ),
+        )
+    } noraise {
+      x => x
+    }
+    vals.push(v)
+  }
+  if vals.length() == 0 {
+    return Err(
+      @slope.SlopeError::ValidationError(
+        "Offsets list must contain at least one numeric offset",
+      ),
+    )
+  }
+  Ok(vals)
+}
+
+///|
+/// Analyze an arbitrary non-circular / composite piecewise-linear slip surface using Janbu + f0 and rigorous Spencer's Method.
+#export_name("noncircular_json")
+pub fn noncircular_json(
+  text : String,
+  slip_spec : String,
+  num_slices : Int32,
+) -> String {
+  let out : Json = match @slope.parse_slope(text) {
+    Err(e) => error_envelope(e)
+    Ok(profile) =>
+      match parse_slip_polyline_csv(slip_spec) {
+        Err(e) => error_envelope(e)
+        Ok(slip_pts) =>
+          match @slope.analyze_noncircular(profile, slip_pts, num_slices~) {
+            Err(e) => error_envelope(e)
+            Ok(an) => {
+              let cert = @slope.audit_noncircular(profile, an)
+              {
+                "ok": ToJson::to_json(true),
+                "schema": ToJson::to_json(SCHEMA_V1),
+                "profile_name": ToJson::to_json(profile.name),
+                "noncircular": ToJson::to_json(an),
+                "audit": ToJson::to_json(cert),
+              }
+            }
+          }
+      }
+  }
+  out.stringify()
+}
+
+///|
+/// Solve for the Newmark sliding-block seismic yield acceleration `k_y` where `F_s(k_h = k_y) == 1.0`.
+#export_name("yield_accel_json")
+pub fn yield_accel_json(
+  text : String,
+  method_name : String,
+  num_slices : Int32,
+  kv_ratio : Double,
+) -> String {
+  let out : Json = match @slope.parse_slope(text) {
+    Err(e) => error_envelope(e)
+    Ok(profile) =>
+      match parse_method_name(method_name) {
+        Err(e) => error_envelope(e)
+        Ok(mk) =>
+          match profile.default_circle {
+            None =>
+              error_envelope(
+                @slope.SlopeError::GeometryError(
+                  "Profile has no default CIRCLE for yield-accel analysis",
+                ),
+              )
+            Some(circ) =>
+              match
+                @slope.solve_yield_acceleration(
+                  profile,
+                  circ,
+                  method_kind=mk,
+                  num_slices~,
+                  kv_ratio~,
+                ) {
+                Err(e) => error_envelope(e)
+                Ok(res) =>
+                  {
+                    "ok": ToJson::to_json(true),
+                    "schema": ToJson::to_json(SCHEMA_V1),
+                    "yield_acceleration": ToJson::to_json(res),
+                  }
+              }
+          }
+      }
+  }
+  out.stringify()
+}
+
+///|
+/// Run a water-table drawdown sensitivity sweep across comma-separated elevation offsets in meters.
+#export_name("drawdown_json")
+pub fn drawdown_json(
+  text : String,
+  offsets_csv : String,
+  num_slices : Int32,
+) -> String {
+  let out : Json = match @slope.parse_slope(text) {
+    Err(e) => error_envelope(e)
+    Ok(profile) =>
+      match parse_offsets_csv(offsets_csv) {
+        Err(e) => error_envelope(e)
+        Ok(offsets) =>
+          match profile.default_circle {
+            None =>
+              error_envelope(
+                @slope.SlopeError::GeometryError(
+                  "Profile has no default CIRCLE for drawdown sweep",
+                ),
+              )
+            Some(circ) =>
+              match
+                @slope.sweep_water_table(profile, circ, offsets, num_slices~) {
+                Err(e) => error_envelope(e)
+                Ok(sw) =>
+                  {
+                    "ok": ToJson::to_json(true),
+                    "schema": ToJson::to_json(SCHEMA_V1),
+                    "drawdown": ToJson::to_json(sw),
+                  }
+              }
+          }
+      }
+  }
+  out.stringify()
+}

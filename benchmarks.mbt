@@ -298,6 +298,20 @@ pub fn benchmark_seismic_embankment() -> SlopeProfile {
 }
 
 ///|
+/// Fredlund & Krahn (1977) Example 2 composite non-circular slip surface running horizontally along the thin weak clay seam (`y = 4.2 m`).
+pub fn benchmark_fk77_composite_slip() -> Array[Point2D] {
+  [
+    { x: 5.5, y: 20.0 * FT_TO_METERS, },
+    { x: 9.5, y: 4.2, },
+    { x: 18.0, y: 4.2, },
+    { x: 28.0, y: 4.2, },
+    { x: 34.0, y: 9.5, },
+    { x: 39.0, y: 15.0, },
+    { x: 42.5, y: 60.0 * FT_TO_METERS, },
+  ]
+}
+
+///|
 /// Return the ordered list of built-in geotechnical benchmark identifiers.
 pub fn benchmark_names() -> Array[String] {
   [

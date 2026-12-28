@@ -1461,6 +1461,236 @@ pub fn parse_slope(text : String) -> Result[SlopeProfile, SlopeError] {
 }
 
 ///|
+/// Strictly decode raw UTF-8 bytes (after optional UTF-8 BOM) into a MoonBit `String`, failing closed on malformed sequences.
+fn decode_utf8_strict(
+  data : Bytes,
+  start : Int32,
+) -> Result[String, SlopeError] {
+  let n = data.length()
+  let sb = StringBuilder(capacity=if n > start { n - start } else { 0 })
+  let mut i = start
+  while i < n {
+    let b0 = data[i].to_int()
+    if b0 == 0 {
+      return Err(
+        ParseError(
+          1, "Null byte (U+0000) is not permitted in UTF-8 slope input",
+        ),
+      )
+    } else if b0 < 0x80 {
+      sb.write_char(b0.unsafe_to_char())
+      i = i + 1
+    } else if (b0 & 0xE0) == 0xC0 {
+      if i + 1 >= n {
+        return Err(
+          ParseError(
+            1,
+            "Truncated 2-byte UTF-8 sequence at byte " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      if (b1 & 0xC0) != 0x80 {
+        return Err(
+          ParseError(
+            1,
+            "Invalid UTF-8 continuation byte at offset " + (i + 1).to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+      if cp < 0x80 {
+        return Err(
+          ParseError(
+            1,
+            "Overlong 2-byte UTF-8 sequence at offset " + i.to_string(),
+          ),
+        )
+      }
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 2
+    } else if (b0 & 0xF0) == 0xE0 {
+      if i + 2 >= n {
+        return Err(
+          ParseError(
+            1,
+            "Truncated 3-byte UTF-8 sequence at byte " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      let b2 = data[i + 2].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+        return Err(
+          ParseError(
+            1,
+            "Invalid UTF-8 continuation byte in 3-byte sequence at offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+      if cp < 0x800 {
+        return Err(
+          ParseError(
+            1,
+            "Overlong 3-byte UTF-8 sequence at offset " + i.to_string(),
+          ),
+        )
+      }
+      if cp >= 0xD800 && cp <= 0xDFFF {
+        return Err(
+          ParseError(
+            1,
+            "Invalid UTF-8 surrogate code point at offset " + i.to_string(),
+          ),
+        )
+      }
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 3
+    } else if (b0 & 0xF8) == 0xF0 {
+      if i + 3 >= n {
+        return Err(
+          ParseError(
+            1,
+            "Truncated 4-byte UTF-8 sequence at byte " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      let b2 = data[i + 2].to_int()
+      let b3 = data[i + 3].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+        return Err(
+          ParseError(
+            1,
+            "Invalid UTF-8 continuation byte in 4-byte sequence at offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x07) << 18) |
+        ((b1 & 0x3F) << 12) |
+        ((b2 & 0x3F) << 6) |
+        (b3 & 0x3F)
+      if cp < 0x10000 || cp > 0x10FFFF {
+        return Err(
+          ParseError(
+            1,
+            "Invalid or overlong 4-byte UTF-8 sequence at offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 4
+    } else {
+      return Err(
+        ParseError(
+          1,
+          "Invalid UTF-8 leading byte 0x" +
+          b0.to_string() +
+          " at offset " +
+          i.to_string(),
+        ),
+      )
+    }
+  }
+  Ok(sb.to_string())
+}
+
+///|
+/// Strictly decode UTF-16 LE or UTF-16 BE bytes (after 2-byte BOM), rejecting odd length, lone surrogates, and NUL code units.
+fn decode_utf16_strict(
+  data : Bytes,
+  little_endian : Bool,
+) -> Result[String, SlopeError] {
+  let n = data.length()
+  if (n - 2) % 2 != 0 {
+    return Err(
+      ParseError(
+        1,
+        "Truncated UTF-16 input: odd byte count (" + n.to_string() + ")",
+      ),
+    )
+  }
+  let sb = StringBuilder(capacity=(n - 2) / 2)
+  let mut i = 2
+  while i < n {
+    let b0 = data[i].to_int()
+    let b1 = data[i + 1].to_int()
+    let cu = if little_endian { b0 | (b1 << 8) } else { (b0 << 8) | b1 }
+    if cu == 0 {
+      return Err(
+        ParseError(
+          1, "Null code unit (U+0000) is not permitted in UTF-16 slope input",
+        ),
+      )
+    } else if cu >= 0xD800 && cu <= 0xDBFF {
+      if i + 3 >= n {
+        return Err(
+          ParseError(
+            1,
+            "Truncated UTF-16 high surrogate at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let l0 = data[i + 2].to_int()
+      let l1 = data[i + 3].to_int()
+      let lo = if little_endian { l0 | (l1 << 8) } else { (l0 << 8) | l1 }
+      if lo < 0xDC00 || lo > 0xDFFF {
+        return Err(
+          ParseError(
+            1,
+            "Unpaired UTF-16 high surrogate at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let cp = 0x10000 + (((cu - 0xD800) << 10) | (lo - 0xDC00))
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 4
+    } else if cu >= 0xDC00 && cu <= 0xDFFF {
+      return Err(
+        ParseError(
+          1,
+          "Unpaired UTF-16 low surrogate at byte offset " + i.to_string(),
+        ),
+      )
+    } else {
+      sb.write_char(cu.unsafe_to_char())
+      i = i + 2
+    }
+  }
+  Ok(sb.to_string())
+}
+
+///|
+/// Parse raw file `Bytes` supporting UTF-8 (with or without BOM), UTF-16 LE BOM (`FF FE`), and UTF-16 BE BOM (`FE FF`),
+/// failing closed on invalid UTF-8 sequences, truncated UTF-16, unpaired surrogates, or NUL code units.
+pub fn parse_slope_bytes(data : Bytes) -> Result[SlopeProfile, SlopeError] {
+  let n = data.length()
+  if n == 0 {
+    return Err(ParseError(1, "Empty byte buffer input"))
+  }
+  let decoded = if n >= 3 &&
+    data[0].to_int() == 0xEF &&
+    data[1].to_int() == 0xBB &&
+    data[2].to_int() == 0xBF {
+    decode_utf8_strict(data, 3)
+  } else if n >= 2 && data[0].to_int() == 0xFF && data[1].to_int() == 0xFE {
+    decode_utf16_strict(data, true)
+  } else if n >= 2 && data[0].to_int() == 0xFE && data[1].to_int() == 0xFF {
+    decode_utf16_strict(data, false)
+  } else {
+    decode_utf8_strict(data, 0)
+  }
+  match decoded {
+    Ok(text) => parse_slope(text)
+    Err(e) => Err(e)
+  }
+}
+
+///|
 /// Serialize a normalized SI `SlopeProfile` to canonical `.slope` text in either `SI` or `Imperial` units.
 pub fn serialize_slope(
   profile : SlopeProfile,

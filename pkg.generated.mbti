@@ -25,11 +25,17 @@ pub const RAD_TO_DEG : Double = 57.29577951308232
 
 pub fn analyze_circle(SlopeProfile, SlipCircle, num_slices? : Int32) -> Result[StabilityAnalysis, SlopeError]
 
+pub fn analyze_noncircular(SlopeProfile, Array[Point2D], num_slices? : Int32) -> Result[NonCircularAnalysis, SlopeError]
+
 pub fn audit_analysis(SlopeProfile, StabilityAnalysis, config? : AuditConfig) -> SlopeAuditCertificate
+
+pub fn audit_noncircular(SlopeProfile, NonCircularAnalysis, config? : AuditConfig) -> SlopeAuditCertificate
 
 pub fn benchmark_acads_ex1a() -> SlopeProfile
 
 pub fn benchmark_by_name(String) -> Result[SlopeProfile, SlopeError]
+
+pub fn benchmark_fk77_composite_slip() -> Array[Point2D]
 
 pub fn benchmark_fk77_dry() -> SlopeProfile
 
@@ -55,11 +61,15 @@ pub fn diff_analyses(SlopeProfile, StabilityAnalysis, SlopeProfile, StabilityAna
 
 pub fn eval_polyline(Array[Point2D], Double) -> Double
 
+pub fn integrate_noncircular_slice_weight(SlopeProfile, Array[Point2D], Double, Double, panels? : Int32) -> (Double, Double)
+
 pub fn integrate_slice_weight(SlopeProfile, SlipCircle, Double, Double, panels? : Int32) -> (Double, Double)
 
 pub fn layer_index_at(SlopeProfile, Double, Double) -> Int32
 
 pub fn parse_slope(String) -> Result[SlopeProfile, SlopeError]
+
+pub fn parse_slope_bytes(Bytes) -> Result[SlopeProfile, SlopeError]
 
 pub fn render_cross_section_svg(SlopeProfile, StabilityAnalysis, SlopeAuditCertificate, search? : CriticalSearchResult, title? : String) -> String
 
@@ -77,13 +87,23 @@ pub fn sha256_string_hex(String) -> String
 
 pub fn slice_circle(SlopeProfile, SlipCircle, num_slices? : Int32) -> Result[SliceDiscretization, SlopeError]
 
+pub fn slice_noncircular(SlopeProfile, Array[Point2D], num_slices? : Int32) -> Result[NonCircularDiscretization, SlopeError]
+
 pub fn solve_bishop(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[MethodResult, SlopeError]
 
 pub fn solve_fellenius(SliceDiscretization) -> Result[MethodResult, SlopeError]
 
 pub fn solve_janbu(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[JanbuResult, SlopeError]
 
+pub fn solve_janbu_noncircular(NonCircularDiscretization, tol? : Double, max_iter? : Int32) -> Result[JanbuResult, SlopeError]
+
 pub fn solve_spencer(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[SpencerResult, SlopeError]
+
+pub fn solve_spencer_noncircular(NonCircularDiscretization, tol? : Double, max_iter? : Int32) -> Result[SpencerResult, SlopeError]
+
+pub fn solve_yield_acceleration(SlopeProfile, SlipCircle, method_kind? : MethodKind, num_slices? : Int32, kv_ratio? : Double, tol? : Double) -> Result[YieldAccelerationResult, SlopeError]
+
+pub fn sweep_water_table(SlopeProfile, SlipCircle, Array[Double], num_slices? : Int32) -> Result[DrawdownSweepResult, SlopeError]
 
 pub fn validate_profile(SlopeProfile) -> Result[Unit, SlopeError]
 
@@ -117,6 +137,25 @@ pub(all) struct CriticalSearchResult {
   critical_fs : Double
   grid_points : Array[SearchGridPoint]
   analysis : StabilityAnalysis
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct DrawdownPoint {
+  offset_m : Double
+  total_pore_force_kn : Double
+  fellenius_fs : Double
+  bishop_fs : Double
+  janbu_fs : Double
+  spencer_fs : Double
+  spencer_theta_deg : Double
+  certified : Bool
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct DrawdownSweepResult {
+  profile_name : String
+  points : Array[DrawdownPoint]
+  monotone_decreasing_with_rise : Bool
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -154,6 +193,36 @@ pub(all) struct MethodResult {
   force_residual_rel : Double
   normal_forces_eff_kn : Array[Double]
   shear_forces_mob_kn : Array[Double]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct NonCircularAnalysis {
+  profile_name : String
+  discretization : NonCircularDiscretization
+  janbu : JanbuResult
+  spencer : SpencerResult
+  moment_origin_invariance_err : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct NonCircularDiscretization {
+  slip_surface : Array[Point2D]
+  direction : SlidingDirection
+  ref_x : Double
+  ref_y : Double
+  x_entry : Double
+  y_entry : Double
+  x_exit : Double
+  y_exit : Double
+  slices : Array[SliceData]
+  crack_water_force_kn : Double
+  crack_moment_arm_m : Double
+  total_weight_kn : Double
+  total_surcharge_kn : Double
+  total_pore_force_kn : Double
+  chord_length_m : Double
+  max_depth_m : Double
+  d_over_l : Double
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -386,6 +455,19 @@ pub(all) enum UnitSystem {
   Imperial
 }
 pub fn UnitSystem::keyword(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct YieldAccelerationResult {
+  profile_name : String
+  method_kind : MethodKind
+  static_fs : Double
+  yield_kh : Double
+  kv_ratio : Double
+  fs_at_yield : Double
+  already_unstable : Bool
+  iterations : Int32
+  analysis_at_yield : StabilityAnalysis
+}
 
 // Type aliases
 

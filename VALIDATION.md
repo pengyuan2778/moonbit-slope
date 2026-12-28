@@ -12,19 +12,21 @@ All metrics below were measured directly on **`moonc v1.0.0-rc3+59b6157b9`** (`m
 | Code Formatting | `moon fmt --check` | **PASS** (0 diffs) |
 | Public API Snapshot (`.mbti`) | `moon info --target wasm-gc` + `git diff --exit-code -- '*.mbti'` | **PASS** (`// Generated file, DON'T EDIT IT`) |
 | All-Target Typecheck | `moon check --target all --deny-warn` | **PASS** (0 warnings, 0 errors) |
-| Unit, Invariant & Doc-Tests (3 Backends) | `moon test --target {js,wasm-gc,native} --deny-warn` | **41 / 41 PASS × 3 backends** (incl. 5 `README.mbt.md` `mbt check` tests) |
+| Unit, Invariant, Adversarial & Doc-Tests (3 Backends) | `moon test --target {js,wasm-gc,native} --deny-warn` | **61 / 61 PASS × 3 backends** (incl. 6 `README.mbt.md` `mbt check` tests) |
 | 3-Backend Release Builds | `moon build --target {js,wasm-gc,native} --release --deny-warn` | **PASS** (all 4 `cmd/*` + `js/js.js`) |
-| Mooncakes Archive & 9 Mutants | `moon package --list` + `python3 tools/ci-package.py` | **PASS** (real ZIP valid + **9 / 9 mutants rejected**) |
-| Node.js CLI Consumer Contracts | `python3 tools/ci-consumers.py` | **30 / 30 PASS** (exit codes `0`/`2`/`3`, `--stdin`, `--out --exclusive`, UTF-8/BOM, non-ASCII paths) |
-| Standalone External Consumer | `python3 tools/ci-public-consumer.py` | **PASS** (identical across `js`, `wasm-gc`, `native`) |
-| Independent Python + NumPy/SciPy Oracle | `python3 verification/verify_oracle.py` | **PASS** (max $F_s$ error **`1.716e-13`**, max $\theta^*$ error **`2.278e-11°`**) |
+| Mooncakes Archive & 9 Mutants | `moon package --list` + `python3 tools/ci-package.py` | **PASS** (real ZIP valid incl. `PROPOSAL.md`, `tools/bench_perf.py`, `noncircular.mbt`, `sensitivity.mbt` + **9 / 9 mutants rejected**) |
+| Node.js CLI Consumer Contracts | `python3 tools/ci-consumers.py` | **36 / 36 PASS** (all 10 subcommands, exit codes `0`/`2`/`3`, `--stdin`, `--out --exclusive`, UTF-8/UTF-16 LE/BE BOM, non-ASCII paths, P0-5 negative-control `m_alpha < 0.2` exit `3`) |
+| Standalone External Consumer | `python3 tools/ci-public-consumer.py` | **PASS** (circular, non-circular, `ky`, drawdown, UTF-16 LE BOM identical across `js`, `wasm-gc`, `native`) |
+| Independent Python + NumPy/SciPy Oracle | `python3 verification/verify_oracle.py` | **PASS** (max $F_s$ error **`1.716e-13`**, max $\theta^*$ error **`2.278e-11°`**, non-circular err **`1.65e-13`**, $k_y$ err **`2.03e-14`**) |
 | Verbatim OSI Apache-2.0 `LICENSE` | `verify_osi_license.py` & `verify_oracle.py` | **PASS** (`11,358 B` LF, SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`) |
 
 ---
 
 ## 2. Independent Python + NumPy/SciPy Oracle Cross-Validation (`verification/verify_oracle.py`)
 
-An independent Python 3 + NumPy + `scipy.optimize.brentq` Limit Equilibrium solver parses the 7 canonical `.slope` benchmark files in `examples/` from scratch and compares all 4 methods against MoonBit Release outputs (`num_slices = 30`):
+An independent Python 3 + NumPy + `scipy.optimize.brentq` solver parses the canonical `.slope` fixtures in `examples/` from scratch and cross-checks circular 4-method LEM, non-circular composite slip surfaces, Newmark yield acceleration $k_y$, and water-table drawdown sweeps (`num_slices = 30`):
+
+### 2.1 Circular Limit Equilibrium Benchmarks (All 4 Methods)
 
 | Benchmark Fixture | Fellenius $F_s$ | Bishop $F_s$ | Janbu $F_0$ | Janbu $f_0$ | Janbu $f_0 F_0$ | Spencer $F_s$ | Spencer $\theta^*$ | Max Oracle $|F_s|$ Err |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -36,49 +38,50 @@ An independent Python 3 + NumPy + `scipy.optimize.brentq` Limit Equilibrium solv
 | `high_ru.slope` | `1.438923` | `1.598383` | `1.440885` | `1.077072` | `1.551937` | `1.597857` | `13.5470°` | `4.77e-14` |
 | `seismic_embankment.slope` | `1.091846` | `1.201315` | `1.096869` | `1.054911` | `1.157099` | `1.200158` | `22.9901°` | `1.72e-13` |
 
-- **Overall max $F_s$ discrepancy vs SciPy oracle**: **`1.716e-13`** (requirement: `< 1e-11`).
-- **Overall max $\theta^*$ discrepancy vs SciPy oracle**: **`2.278e-11 deg`** (requirement: `< 1e-10 deg`).
-- **3-Backend cross-parity (`js` vs `wasm-gc` vs `native`)**: max drift **`5.151e-14`** across all 7 benchmarks and exact 64-char SHA-256 digest match.
+### 2.2 Non-Circular Composite, Newmark Yield Acceleration $k_y$, & Drawdown Oracle Verification
+
+| Advanced Capability | Fixture / Scenario | Measured Result | Oracle Error vs SciPy `brentq` |
+|---|---|---|---|
+| **Non-Circular Composite Weak-Layer Slip** (`analyze_noncircular`) | `fk77_weak_layer.slope` + `fk77_composite` (7-vertex polyline along weak clay seam) | Janbu $f_0 F_0 = 1.4141$, Spencer $F_s = 1.3933$ ($\theta^* = 10.20^\circ$), shifted-origin err `< 1e-11` | **`1.65e-13`** |
+| **Newmark Yield Acceleration $k_y$** (`solve_yield_acceleration`) | `fk77_dry.slope` (Spencer $F_s(k_y) = 1.0$) | $k_y = \mathbf{0.422500}$, $|F_s(k_y) - 1.0| = 2.54 \times 10^{-14}$ | **`2.03e-14`** |
+| **Newmark Yield Acceleration $k_y$** (`solve_yield_acceleration`) | `fk77_phreatic.slope` (Spencer $F_s(k_y) = 1.0$) | $k_y = \mathbf{0.227032}$, $|F_s(k_y) - 1.0| = 1.82 \times 10^{-14}$ | **`1.32e-14`** |
+| **Water-Table Drawdown Sweep** (`sweep_water_table`) | `fk77_phreatic.slope` offsets `[-4, -2, 0, +1, +2] m` | Strict monotonic stability decrease with rising water (`monotone = true`, all certified) | **`1.241e-13`** |
+
+- **Overall max $F_s$ discrepancy across all circular + non-circular + drawdown oracle checks**: **`1.716e-13`** (`< 1e-11`).
+- **Overall max Spencer $\theta^*$ discrepancy**: **`2.278e-11 deg`** (`< 1e-10 deg`).
+- **3-Backend cross-parity (`js` vs `wasm-gc` vs `native`)**: max drift **`1.030e-13`** with identical 64-char SHA-256 digests.
 
 ---
 
-## 3. Physical Invariance, Algebraic Identities & Literature Convergence
+## 3. Physical Invariance, Encoding Robustness & Negative-Control (P0-5) Audit Proof
 
-1. **SI vs Imperial Physical Unit Invariance**:
-   - Identical physical geometry and soil parameters expressed in `SI` (`examples/fk77_dry.slope`) vs `IMPERIAL` (`examples/fk77_dry_imperial.slope`, `ft`/`psf`/`pcf`) produce:
-     - MoonBit CLI max drift: **`4.441e-16`** (2 ULP of IEEE-754 `Double`).
-     - Independent SciPy oracle max drift: **`4.441e-16`**.
-   - Also verified on the full multi-hazard seismic + phreatic + surcharge + water-filled tension crack embankment (`< 1e-12`).
-2. **Left-to-Right / Right-to-Left Mirror Symmetry Invariance**:
-   - Reflecting `fk77_dry` horizontally flips `SlidingDirection::RightToLeft` to `LeftToRight` with **`< 1e-12`** drift across all 4 methods and $\theta^*$.
-3. **Exact Spencer $\theta = 0$ Algebraic Reduction Proof (`invariants_wbtest.mbt`)**:
-   - Verified across 5 benchmark slopes that Spencer's moment equation at $\theta = 0$ equals Bishop's Simplified ($|F_m(0) - F_{\text{Bishop}}| < 10^{-11}$) and Spencer's force equation at $\theta = 0$ equals Janbu's uncorrected force equilibrium ($|F_f(0) - F_{\text{Janbu},0}| < 10^{-11}$).
-4. **Purely Cohesive ($\varphi' = 0$) Analytical Limit**:
-   - Verified Fellenius == Bishop == Spencer $F_s$ (`< 1e-10`) and Janbu $b_1 = 0.69$.
-5. **ACADS Benchmark EX1(a) Global Critical Circle Search**:
-   - Grid scan + 3D Nelder-Mead simplex refinement converges to **Bishop $F_s = 0.9888$**, **Spencer $F_s = 0.9881$** (`refined = true`), matching Donald & Giam (1989) ACADS referee stability benchmark ($\approx 1.00$).
-6. **Horizontal Drainage Remediation Snapshot Diff**:
-   - Comparing `fk77_phreatic.slope` vs `fk77_phreatic_drained.slope` confirms Spencer $F_s$ rises from `1.5832` to `1.8402` ($\Delta F_s = \mathbf{+0.2570}$, **+16.23%**), with total base pore-water force reduced by over `400 kN/m` and `within_gate = true` (exit code `0`). Reversing the comparison (`fk77_dry` -> `fk77_phreatic`) triggers deterministic regression rejection (exit code `3`).
+1. **SI vs Imperial Physical Unit Invariance**: `fk77_dry.slope` vs `fk77_dry_imperial.slope` produces **`4.441e-16`** drift (both CLI and SciPy oracle), and combined 3-layer multi-hazard SI↔Imperial round-trip via UTF-16 LE BOM + CRLF produces `< 1e-12` drift.
+2. **Multi-Encoding Raw Bytes Invariance (`parse_slope_bytes`)**: UTF-8, UTF-8 BOM, UTF-16 LE BOM + CRLF, and UTF-16 BE BOM + CRLF produce **`< 1e-15`** $F_s$ drift across all 4 LEM methods and $\theta^*$, while malformed UTF-8, overlong sequences, UTF-8 surrogates, odd-byte UTF-16, unpaired UTF-16 surrogates, and NUL code units fail closed (`ParseError` / CLI exit `2`).
+3. **Mirror-Symmetry Invariance**: Both circular (`fk77_dry`) and non-circular composite (`fk77_weak_layer`) reflections flip `RightToLeft` ↔ `LeftToRight` with **`< 1e-12`** drift.
+4. **Spencer $\theta = 0$ Algebraic Reduction (`invariants_wbtest.mbt`)**: $|F_m(0) - F_{\text{Bishop}}| < 10^{-11}$ and $|F_f(0) - F_{\text{Janbu},0}| < 10^{-11}$ across 5 slopes.
+5. **ACADS EX1(a) Critical Slip-Circle Search**: Grid + 3D Nelder-Mead converges to **Bishop $F_s = 0.9888$**, **Spencer $F_s = 0.9881$** (Donald & Giam 1989 referee $\approx 1.00$).
+6. **Negative-Control / Anti-Illusion Audit Tests (P0-5, `advanced_adversarial_test.mbt` & `tools/ci-consumers.py` #30)**:
+   - Steep dense-gravel toe geometry producing genuine Bishop $m_\alpha = 0.1447 < 0.2$ (while Spencer converges cleanly at $\theta^* = 6.44^\circ$): `audit_analysis()` returns `certified = false` with explicit `m_alpha` finding, and CLI `audit` returns deterministic **exit code `3`**.
+   - Cohesionless artesian liquefaction ($c' = 0, r_u = 0.88$): fails certification / convergence fail-closed.
+   - Tampered Bishop $F_s$, tampered Spencer $F_s$ (circular & non-circular shifted-origin check), tampered slice weight sum, inverted Fellenius > Bishop, and `--min-fs` / `--strict-normal` violations all return `certified = false` (CLI exit `3`).
 
 ---
 
 ## 4. Measured 3-Backend Release Performance (`tools/bench_perf.py`)
 
-Workload: end-to-end execution of `cmd/audit_suite` across all 7 geotechnical benchmarks (`30` slices each × 4 Limit Equilibrium methods including nested Brent Spencer solver + independent 8-panel quadrature audit + Cartesian equilibrium verification + FIPS 180-4 SHA-256 canonical digest).
+Workload: end-to-end execution of Release `cmd/audit_suite` across all 7 geotechnical benchmarks (`30` slices each × 4 LEM solvers including nested Brent Spencer + 8-panel quadrature audit + Cartesian equilibrium check + FIPS 180-4 SHA-256).
 
 Measured on Windows x64 (`moonc v1.0.0-rc3+59b6157b9`, 1 warmup + 5 timed runs):
 
 | Target Backend | Runtime | 5-Run Median | Minimum | Output Parity |
 |---|---|---:|---:|:---:|
-| **JS (`--target js --release`)** | Node.js `v24.18.0` | **89.00 ms** | 85.61 ms | Exact (`5.15e-14`) |
-| **Wasm-GC (`--target wasm-gc --release`)** | `moonrun 0.1.20261218` | **51.80 ms** | 45.63 ms | Exact (`5.15e-14`) |
-| **Native (`--target native --release`)** | Native x64 binary | **47.66 ms** | 32.88 ms | Exact (`5.15e-14`) |
-
-*(Note: measurements include full OS process startup and JSONL serialization overhead per run.)*
+| **JS (`--target js --release`)** | Node.js `v24.18.0` | **77.46 ms** | 69.15 ms | Exact (`1.03e-13`) |
+| **Wasm-GC (`--target wasm-gc --release`)** | `moonrun 0.1.20261218` | **42.19 ms** | 39.67 ms | Exact (`1.03e-13`) |
+| **Native (`--target native --release`)** | Native x64 binary | **31.06 ms** | 29.68 ms | Exact (`1.03e-13`) |
 
 ---
 
 ## 5. Static Hygiene Verification
 
-- **Zero forbidden runtime primitives** (`.unwrap()`, `panic()`, `abort()`, `todo()`, bare `Err(_) => ()`) across all non-test `.mbt` files (`types.mbt`, `sha256.mbt`, `parser.mbt`, `geometry.mbt`, `solver.mbt`, `search.mbt`, `benchmarks.mbt`, `audit.mbt`, `viz.mbt`, `js/api.mbt`, `cmd/*/*.mbt`, `examples/public_consumer/main.mbt`).
+- **Zero forbidden runtime primitives or blanket wildcards** (`.unwrap()`, `panic()`, `abort()`, `todo()`, `Err(_) => ()`, `_ => ()`) across all non-test `.mbt` files (`types.mbt`, `sha256.mbt`, `parser.mbt`, `geometry.mbt`, `solver.mbt`, `noncircular.mbt`, `sensitivity.mbt`, `search.mbt`, `benchmarks.mbt`, `audit.mbt`, `viz.mbt`, `js/api.mbt`, `cmd/*/*.mbt`, `examples/public_consumer/main.mbt`).
 - **Zero `rc3 [0102]` violations**, zero compiler warnings under `--deny-warn`.

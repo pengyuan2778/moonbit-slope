@@ -63,12 +63,12 @@ jobs:
       - name: Benchmark Release cmd/audit_suite across JS, Wasm-GC, and Native
         run: python3 tools/bench_perf.py
 
-      - name: Verify Mooncakes package archive and 9 adversarial mutants
+      - name: Verify Mooncakes package archive and 10 adversarial mutants
         run: |
           moon package --list
           python3 tools/ci-package.py
 
-      - name: Verify Node.js CLI consumer contracts (36 checks)
+      - name: Verify Node.js CLI consumer contracts (46 checks)
         run: python3 tools/ci-consumers.py
 
       - name: Verify standalone external public-package consumer on 3 backends

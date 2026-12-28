@@ -36,7 +36,7 @@
 
 | 现有相邻包 / 仓库 | 核心定位 | 与 `moonbit-slope` 的实质差异 | 生态衔接与协同落地场景 |
 |---|---|---|---|
-| `SalmonAI99/fea.mbt` & `Derk2006new/SpanLab` | 结构桁架 / 刚架 / 有限元静力求解器 | 面向离散杆系/结构有限元位移与内力分析；不包含多层 Mohr-Coulomb 土体条分极限平衡、浸润线孔隙水压积分、Spencer 耦合力/力矩求解或最危险滑弧搜索 | **桥台与路基协同校核**：在纯 MoonBit 土木工程流水线中，由 `SpanLab` / `fea.mbt` 计算桥梁/挡墙上部结构反力并转换为坡顶 `SurchargeLoad`，交由 `moonbit-slope` 校核桥台边坡抗滑安全系数并生成联合 HTML 审查报告 |
+| `SalmonAI99/fea.mbt` & `Derk2006new/SpanLab` | 结构桁架 / 刚架 / 有限元静力求解器 | 面向离散杆系/结构有限元位移与内力分析；不包含多层 Mohr-Coulomb 土体条分极限平衡、浸润线孔隙水压积分、Spencer 耦合力/力矩求解或最危险滑弧搜索 | **桥台与路基协同校核**：在纯 MoonBit 土木工程流水线中，由 `Derk2006new/SpanLab` / `SalmonAI99/fea.mbt` 计算桥梁/挡墙上部结构反力并转换为坡顶 `SurchargeLoad`，交由 `moonbit-slope` 校核桥台边坡抗滑安全系数并生成联合 HTML 审查报告 |
 | `ggx442/moonbit-sediment-model` | 海岸地貌动力学泥沙输运模型 | 聚焦水动力冲淤与泥沙搬运通量模拟；与岩土边坡抗剪强度、圆弧滑裂面静力平衡及安全系数搜索无重叠 | **河岸/海堤冲刷边坡联合评估**：泥沙模型预测坡脚冲刷后的新地表折线 `ground`，直接传入 `moonbit-slope` 重新搜索最危险滑弧并触发 `diff` 回归门禁 |
 | `moonbitstack/moonphys@0.2.3` | 2D 刚体游戏物理引擎 | 面向游戏碰撞检测与刚体冲量积分；无连续土力学 Mohr-Coulomb 强度准则、静水孔压场或安全系数审计机制 | 定位完全互补：`moonphys` 服务交互式刚体物理仿真，`moonbit-slope` 服务确定性岩土工程静力安全校核 |
 
@@ -135,4 +135,4 @@
 
 - **GitHub 仓库 URL（本地预提交占位）**：`https://github.com/moonport/moonbit-slope`
 - **Mooncakes 包状态**：`moonport/slope@0.1.0` 当前为**本地预提交占位命名空间**，尚未发布至 `mooncakes.io`；待绑定真实提交账号并完成 `moon publish` 正式发布后，方提供对应命名空间的包安装指令与在线文档地址。
-- **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（9 个可追溯提交覆盖许可证脚手架、核心求解器、优化与基准、可视化、41 项测试、演示与导出、工具链与 SciPy 预言机、文档与最终验收），配套 `.github/workflows/ci.yml` 12 步全自动 CI 门禁（`moonc >= 1.0.0-rc1` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 41 项测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 9 变异体拦截、30 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。
+- **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（10 个可追溯提交覆盖许可证脚手架、核心求解器、优化与基准、可视化、41 项测试、演示与导出、工具链与 SciPy 预言机、文档与最终预检对齐），配套 `.github/workflows/ci.yml` 12 步全自动 CI 门禁（`moonc >= 1.0.0-rc1` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 41 项测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 9 变异体拦截、30 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。

@@ -1,0 +1,29 @@
+SLOPE_V1
+NAME Multi-Hazard Seismic Highway Embankment (kh=0.15, kv=0.05)
+UNITS SI
+SEISMIC 0.15 0.05
+TENSION_CRACK 1.5 0.75
+CIRCLE 31 30 22
+SURCHARGE Highway Traffic | 4 18 20
+
+GROUND
+  0 20
+  18 20
+  38 10
+  58 10
+END
+
+LAYER Compacted Fill | c=22 phi=28 gamma=19 gamma_sat=20.5 ru=0 color=#d9b88c
+END
+
+LAYER Alluvial Clay Foundation | c=18 phi=22 gamma=18.5 gamma_sat=19.8 ru=0 color=#a88d71
+  0 11.5
+  58 11.5
+END
+
+WATER_TABLE
+  0 15
+  18 14.2
+  38 10
+  58 10
+END

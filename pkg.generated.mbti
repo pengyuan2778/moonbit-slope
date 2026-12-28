@@ -1,0 +1,392 @@
+// Generated file, DON'T EDIT IT
+package "moonport/slope"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const DEFAULT_WATER_UNIT_WEIGHT_KN_M3 : Double = 9.81
+
+pub const DEG_TO_RAD : Double = 0.017453292519943295
+
+pub const FT_TO_METERS : Double = 0.3048
+
+pub const LBF_TO_NEWTONS : Double = 4.4482216152605
+
+pub const PCF_TO_KN_M3 : Double = 0.15708746384624619
+
+pub const PI : Double = 0x3.243F6A8885A308CA8A54
+
+pub const PSF_TO_KPA : Double = 0.047880258980335835
+
+pub const RAD_TO_DEG : Double = 57.29577951308232
+
+pub fn analyze_circle(SlopeProfile, SlipCircle, num_slices? : Int32) -> Result[StabilityAnalysis, SlopeError]
+
+pub fn audit_analysis(SlopeProfile, StabilityAnalysis, config? : AuditConfig) -> SlopeAuditCertificate
+
+pub fn benchmark_acads_ex1a() -> SlopeProfile
+
+pub fn benchmark_by_name(String) -> Result[SlopeProfile, SlopeError]
+
+pub fn benchmark_fk77_dry() -> SlopeProfile
+
+pub fn benchmark_fk77_dry_imperial_text() -> String
+
+pub fn benchmark_fk77_phreatic() -> SlopeProfile
+
+pub fn benchmark_fk77_phreatic_drained() -> SlopeProfile
+
+pub fn benchmark_fk77_weak_layer() -> SlopeProfile
+
+pub fn benchmark_high_ru() -> SlopeProfile
+
+pub fn benchmark_names() -> Array[String]
+
+pub fn benchmark_seismic_embankment() -> SlopeProfile
+
+pub fn default_audit_config() -> AuditConfig
+
+pub fn default_search_bounds(SlopeProfile) -> SearchBounds
+
+pub fn diff_analyses(SlopeProfile, StabilityAnalysis, SlopeProfile, StabilityAnalysis, max_fs_drop? : Double, min_delta_fs? : Double) -> SlopeDiffReport
+
+pub fn eval_polyline(Array[Point2D], Double) -> Double
+
+pub fn integrate_slice_weight(SlopeProfile, SlipCircle, Double, Double, panels? : Int32) -> (Double, Double)
+
+pub fn layer_index_at(SlopeProfile, Double, Double) -> Int32
+
+pub fn parse_slope(String) -> Result[SlopeProfile, SlopeError]
+
+pub fn render_cross_section_svg(SlopeProfile, StabilityAnalysis, SlopeAuditCertificate, search? : CriticalSearchResult, title? : String) -> String
+
+pub fn render_report_html(SlopeProfile, StabilityAnalysis, SlopeAuditCertificate, search? : CriticalSearchResult, diff? : SlopeDiffReport, title? : String) -> String
+
+pub fn render_spencer_curve_svg(StabilityAnalysis, title? : String) -> String
+
+pub fn search_critical_circle(SlopeProfile, method_kind? : MethodKind, bounds? : SearchBounds, num_slices? : Int32, refine_nelder_mead? : Bool) -> Result[CriticalSearchResult, SlopeError]
+
+pub fn serialize_slope(SlopeProfile, units? : UnitSystem) -> String
+
+pub fn sha256_bytes_hex(Bytes) -> String
+
+pub fn sha256_string_hex(String) -> String
+
+pub fn slice_circle(SlopeProfile, SlipCircle, num_slices? : Int32) -> Result[SliceDiscretization, SlopeError]
+
+pub fn solve_bishop(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[MethodResult, SlopeError]
+
+pub fn solve_fellenius(SliceDiscretization) -> Result[MethodResult, SlopeError]
+
+pub fn solve_janbu(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[JanbuResult, SlopeError]
+
+pub fn solve_spencer(SliceDiscretization, tol? : Double, max_iter? : Int32) -> Result[SpencerResult, SlopeError]
+
+pub fn validate_profile(SlopeProfile) -> Result[Unit, SlopeError]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct AuditConfig {
+  min_m_alpha : Double
+  max_moment_residual_rel : Double
+  max_force_residual_rel : Double
+  max_spencer_closure_gap : Double
+  require_positive_net_normal : Bool
+  require_all_slices_positive_normal : Bool
+  max_cohesive_tension_ratio : Double
+  require_fellenius_le_bishop : Bool
+  min_required_fs : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct CriticalSearchResult {
+  objective_method : MethodKind
+  bounds : SearchBounds
+  evaluated_circles : Int32
+  valid_circles : Int32
+  grid_best_circle : SlipCircle
+  grid_best_fs : Double
+  refined_used : Bool
+  simplex_evaluations : Int32
+  critical_circle : SlipCircle
+  critical_fs : Double
+  grid_points : Array[SearchGridPoint]
+  analysis : StabilityAnalysis
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct JanbuResult {
+  uncorrected_fs : Double
+  correction_f0 : Double
+  corrected_fs : Double
+  d_over_l : Double
+  b1_coeff : Double
+  iterations : Int32
+  min_m_alpha : Double
+  min_effective_normal_kn : Double
+  force_residual_rel : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum MethodKind {
+  Fellenius
+  BishopSimplified
+  JanbuSimplified
+  Spencer
+}
+pub fn MethodKind::label(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct MethodResult {
+  method_kind : MethodKind
+  fs : Double
+  iterations : Int32
+  min_m_alpha : Double
+  min_effective_normal_kn : Double
+  resisting_moment_knm : Double
+  driving_moment_knm : Double
+  moment_residual_rel : Double
+  force_residual_rel : Double
+  normal_forces_eff_kn : Array[Double]
+  shear_forces_mob_kn : Array[Double]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct Point2D {
+  x : Double
+  y : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SearchBounds {
+  xc_min : Double
+  xc_max : Double
+  yc_min : Double
+  yc_max : Double
+  radius_min : Double
+  radius_max : Double
+  nx : Int32
+  ny : Int32
+  nr : Int32
+  x_entry_min : Double?
+  x_entry_max : Double?
+  x_exit_min : Double?
+  x_exit_max : Double?
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SearchGridPoint {
+  xc : Double
+  yc : Double
+  best_radius : Double
+  best_fs : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SeismicLoad {
+  kh : Double
+  kv : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SliceData {
+  index : Int32
+  x_left : Double
+  x_mid : Double
+  x_right : Double
+  width : Double
+  y_top : Double
+  y_base : Double
+  y_cg : Double
+  base_length : Double
+  alpha_rad : Double
+  layer_index : Int32
+  cohesion_kpa : Double
+  friction_deg : Double
+  weight_kn : Double
+  surcharge_kn : Double
+  effective_vertical_kn : Double
+  seismic_horiz_kn : Double
+  pore_pressure_kpa : Double
+  pore_force_kn : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SliceDiscretization {
+  circle : SlipCircle
+  direction : SlidingDirection
+  x_entry : Double
+  y_entry : Double
+  x_exit : Double
+  y_exit : Double
+  slices : Array[SliceData]
+  crack_water_force_kn : Double
+  crack_moment_arm_m : Double
+  total_weight_kn : Double
+  total_surcharge_kn : Double
+  total_pore_force_kn : Double
+  chord_length_m : Double
+  max_depth_m : Double
+  d_over_l : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum SlidingDirection {
+  LeftToRight
+  RightToLeft
+}
+pub fn SlidingDirection::angle_sign(Self) -> Double
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SlipCircle {
+  xc : Double
+  yc : Double
+  radius : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SlopeAuditCertificate {
+  certified : Bool
+  profile_name : String
+  slice_count : Int32
+  total_weight_kn : Double
+  independent_weight_rel_err : Double
+  bishop_min_m_alpha : Double
+  bishop_min_effective_normal_kn : Double
+  bishop_moment_residual_rel : Double
+  spencer_min_effective_normal_kn : Double
+  spencer_net_effective_normal_kn : Double
+  spencer_tension_slice_count : Int32
+  spencer_closure_gap : Double
+  spencer_force_x_residual_rel : Double
+  spencer_force_y_residual_rel : Double
+  spencer_moment_residual_rel : Double
+  spencer_theta_deg : Double
+  fellenius_le_bishop : Bool
+  bishop_fs : Double
+  spencer_fs : Double
+  canonical_sha256_hex : String
+  findings : Array[String]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SlopeDiffReport {
+  baseline_name : String
+  modified_name : String
+  baseline_sha256_hex : String
+  modified_sha256_hex : String
+  delta_fellenius : Double
+  delta_bishop : Double
+  delta_janbu : Double
+  delta_spencer : Double
+  delta_spencer_pct : Double
+  delta_theta_deg : Double
+  delta_pore_force_kn : Double
+  baseline_spencer_fs : Double
+  modified_spencer_fs : Double
+  baseline_bishop_fs : Double
+  modified_bishop_fs : Double
+  within_gate : Bool
+  summary : String
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum SlopeError {
+  ParseError(Int32, String)
+  ValidationError(String)
+  GeometryError(String)
+  ConvergenceError(String)
+  AuditError(String)
+}
+pub fn SlopeError::message(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SlopeProfile {
+  name : String
+  source_units : UnitSystem
+  ground : Array[Point2D]
+  layers : Array[SoilLayer]
+  water_table : Array[Point2D]
+  water_unit_weight_kn_m3 : Double
+  surcharges : Array[SurchargeLoad]
+  tension_crack : TensionCrack?
+  seismic : SeismicLoad
+  default_circle : SlipCircle?
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SoilLayer {
+  name : String
+  top_boundary : Array[Point2D]
+  cohesion_kpa : Double
+  friction_deg : Double
+  unit_weight_kn_m3 : Double
+  sat_unit_weight_kn_m3 : Double
+  ru : Double
+  color_hex : String
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SpencerCurvePoint {
+  theta_deg : Double
+  fs_force : Double
+  fs_moment : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SpencerResult {
+  fs : Double
+  fs_force : Double
+  fs_moment : Double
+  theta_deg : Double
+  closure_gap : Double
+  iterations : Int32
+  min_denominator : Double
+  min_effective_normal_kn : Double
+  moment_residual_rel : Double
+  force_x_residual_rel : Double
+  force_y_residual_rel : Double
+  interslice_e_kn : Array[Double]
+  interslice_x_kn : Array[Double]
+  curve : Array[SpencerCurvePoint]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct StabilityAnalysis {
+  profile_name : String
+  discretization : SliceDiscretization
+  fellenius : MethodResult
+  bishop : MethodResult
+  janbu : JanbuResult
+  spencer : SpencerResult
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct SurchargeLoad {
+  label : String
+  x_start : Double
+  x_end : Double
+  pressure_kpa : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct TensionCrack {
+  depth_m : Double
+  water_depth_m : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum UnitSystem {
+  SI
+  Imperial
+}
+pub fn UnitSystem::keyword(Self) -> String
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,11 @@
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+import {
+  "moonport/slope",
+}
+
+options(
+  link: { "js": { "format": "cjs" } },
+)

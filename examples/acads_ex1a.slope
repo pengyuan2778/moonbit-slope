@@ -1,0 +1,14 @@
+SLOPE_V1
+NAME ACADS Benchmark EX1(a) (Donald & Giam 1989)
+UNITS SI
+CIRCLE 20 38 28
+
+GROUND
+  0 10
+  20 10
+  40 20
+  60 20
+END
+
+LAYER ACADS Homogeneous Soil | c=3 phi=19.6 gamma=20 gamma_sat=20 ru=0 color=#d6b78d
+END

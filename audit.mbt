@@ -104,10 +104,10 @@ pub fn audit_analysis(
   } else {
     1.0
   }
-  if indep_m_drv <= 1.0e-9 {
+  if !is_finite(indep_m_drv) || indep_m_drv <= 1.0e-9 {
     findings.push("Independent driving moment M_drv is non-positive")
   }
-  if indep_bishop_min_ma < cfg.min_m_alpha {
+  if !is_finite(indep_bishop_min_ma) || indep_bishop_min_ma < cfg.min_m_alpha {
     findings.push(
       "Bishop min m_alpha (" +
       indep_bishop_min_ma.to_string() +
@@ -116,13 +116,14 @@ pub fn audit_analysis(
     )
   }
   if cfg.require_positive_net_normal {
-    if indep_bishop_sum_neff <= 0.0 {
+    if !is_finite(indep_bishop_sum_neff) || indep_bishop_sum_neff <= 0.0 {
       findings.push("Bishop net effective normal force sum(N') <= 0")
     } else if indep_bishop_noncohesive_tension {
       findings.push(
         "Bishop effective normal force N' < 0 on a cohesionless or toe-zone slice",
       )
-    } else if indep_bishop_neg_neff / indep_bishop_sum_neff >
+    } else if !is_finite(indep_bishop_neg_neff) ||
+      indep_bishop_neg_neff / indep_bishop_sum_neff >
       cfg.max_cohesive_tension_ratio {
       findings.push(
         "Bishop cohesive crest tension exceeds allowed ratio (" +
@@ -131,20 +132,73 @@ pub fn audit_analysis(
       )
     }
   }
-  if cfg.require_all_slices_positive_normal && indep_bishop_min_neff <= 0.0 {
+  if cfg.require_all_slices_positive_normal &&
+    (!is_finite(indep_bishop_min_neff) || indep_bishop_min_neff <= 0.0) {
     findings.push(
       "Bishop minimum effective normal force N' <= 0 (" +
       indep_bishop_min_neff.to_string() +
       " kN/m)",
     )
   }
-  if bishop_mom_res_rel > cfg.max_moment_residual_rel {
+  if !is_finite(bishop_mom_res_rel) ||
+    bishop_mom_res_rel > cfg.max_moment_residual_rel {
     findings.push(
       "Bishop moment equilibrium residual (" +
       bishop_mom_res_rel.to_string() +
       ") exceeds tolerance " +
       cfg.max_moment_residual_rel.to_string(),
     )
+  }
+
+  // 2b. Independent re-verification of Janbu Simplified horizontal force balance and m_alpha guard
+  let fj0 = analysis.janbu.uncorrected_fs
+  if !is_finite(fj0) ||
+    fj0 <= 0.0 ||
+    !is_finite(analysis.janbu.corrected_fs) ||
+    analysis.janbu.corrected_fs <= 0.0 {
+    findings.push("Janbu F_0 or corrected F_s is non-finite or <= 0")
+  } else {
+    let mut j_hdrv = disc.crack_water_force_kn
+    let mut j_num = 0.0
+    let mut j_min_ma = 1.0e30
+    for s in disc.slices {
+      let sin_a = @math.sin(s.alpha_rad)
+      let cos_a = @math.cos(s.alpha_rad)
+      let tan_a = @math.tan(s.alpha_rad)
+      let tan_phi = @math.tan(s.friction_deg * DEG_TO_RAD)
+      j_hdrv = j_hdrv + s.effective_vertical_kn * tan_a + s.seismic_horiz_kn
+      let ma = cos_a + sin_a * tan_phi / fj0
+      if ma < j_min_ma {
+        j_min_ma = ma
+      }
+      j_num = j_num +
+        (
+          s.cohesion_kpa * s.width +
+          (s.effective_vertical_kn - s.pore_pressure_kpa * s.width) * tan_phi
+        ) /
+        (cos_a * ma)
+    }
+    let j_res_rel = if is_finite(j_hdrv) && j_hdrv.abs() > 1.0e-9 {
+      (j_num / fj0 - j_hdrv).abs() / j_hdrv.abs()
+    } else {
+      1.0
+    }
+    if !is_finite(j_min_ma) || j_min_ma < cfg.min_m_alpha {
+      findings.push(
+        "Janbu min m_alpha (" +
+        j_min_ma.to_string() +
+        ") violates physical guard >= " +
+        cfg.min_m_alpha.to_string(),
+      )
+    }
+    if !is_finite(j_res_rel) || j_res_rel > cfg.max_force_residual_rel {
+      findings.push(
+        "Janbu horizontal force equilibrium residual (" +
+        j_res_rel.to_string() +
+        ") exceeds tolerance " +
+        cfg.max_force_residual_rel.to_string(),
+      )
+    }
   }
 
   // 3. Independent re-verification of Spencer simultaneous force & moment equilibrium
@@ -155,13 +209,15 @@ pub fn audit_analysis(
   let mut sp_fx = disc.crack_water_force_kn
   let mut sp_fy = 0.0
   let mut sp_m_res = 0.0
+  let mut sp_min_denom = 1.0e30
   let mut sp_min_neff = 1.0e30
   let mut sp_sum_neff = 0.0
   let mut sp_neg_neff = 0.0
   let mut sp_tension_slices = 0
   let mut sp_noncohesive_tension = false
   let mut sp_total_w = 0.0
-  if !is_finite(fs_s) || fs_s <= 0.0 || !is_finite(sp.theta_deg) {
+  let sp_valid_inputs = is_finite(fs_s) && fs_s > 0.0 && is_finite(sp.theta_deg)
+  if !sp_valid_inputs {
     findings.push("Spencer (F_s, theta) is non-finite or <= 0")
   } else {
     for i in 0..<n {
@@ -173,6 +229,9 @@ pub fn audit_analysis(
       let cos_d = @math.cos(diff)
       let sin_d = @math.sin(diff)
       let denom = cos_d + sin_d * tan_phi / fs_s
+      if denom < sp_min_denom {
+        sp_min_denom = denom
+      }
       let h_ext = s.seismic_horiz_kn +
         (if i == top_idx { disc.crack_water_force_kn } else { 0.0 })
       let drv_t = s.effective_vertical_kn * sin_a + h_ext * cos_a
@@ -204,14 +263,23 @@ pub fn audit_analysis(
     }
   }
   let sp_w_scale = if sp_total_w > 1.0e-9 { sp_total_w } else { 1.0 }
-  let sp_fx_rel = sp_fx.abs() / sp_w_scale
-  let sp_fy_rel = sp_fy.abs() / sp_w_scale
-  let sp_mom_rel = if indep_m_drv.abs() > 1.0e-9 {
+  let sp_fx_rel = if sp_valid_inputs { sp_fx.abs() / sp_w_scale } else { 1.0 }
+  let sp_fy_rel = if sp_valid_inputs { sp_fy.abs() / sp_w_scale } else { 1.0 }
+  let sp_mom_rel = if sp_valid_inputs && indep_m_drv.abs() > 1.0e-9 {
     (sp_m_res - indep_m_drv).abs() / indep_m_drv.abs()
   } else {
     1.0
   }
-  if sp.closure_gap > cfg.max_spencer_closure_gap {
+  if sp_valid_inputs &&
+    (!is_finite(sp_min_denom) || sp_min_denom < cfg.min_m_alpha) {
+    findings.push(
+      "Spencer min denominator (" +
+      sp_min_denom.to_string() +
+      ") violates physical guard >= " +
+      cfg.min_m_alpha.to_string(),
+    )
+  }
+  if !is_finite(sp.closure_gap) || sp.closure_gap > cfg.max_spencer_closure_gap {
     findings.push(
       "Spencer |F_f - F_m| closure gap (" +
       sp.closure_gap.to_string() +
@@ -219,7 +287,7 @@ pub fn audit_analysis(
       cfg.max_spencer_closure_gap.to_string(),
     )
   }
-  if sp_fx_rel > cfg.max_force_residual_rel {
+  if !is_finite(sp_fx_rel) || sp_fx_rel > cfg.max_force_residual_rel {
     findings.push(
       "Spencer horizontal force residual (" +
       sp_fx_rel.to_string() +
@@ -227,7 +295,7 @@ pub fn audit_analysis(
       cfg.max_force_residual_rel.to_string(),
     )
   }
-  if sp_fy_rel > cfg.max_force_residual_rel {
+  if !is_finite(sp_fy_rel) || sp_fy_rel > cfg.max_force_residual_rel {
     findings.push(
       "Spencer vertical force residual (" +
       sp_fy_rel.to_string() +
@@ -235,7 +303,7 @@ pub fn audit_analysis(
       cfg.max_force_residual_rel.to_string(),
     )
   }
-  if sp_mom_rel > cfg.max_moment_residual_rel {
+  if !is_finite(sp_mom_rel) || sp_mom_rel > cfg.max_moment_residual_rel {
     findings.push(
       "Spencer moment residual (" +
       sp_mom_rel.to_string() +
@@ -244,13 +312,14 @@ pub fn audit_analysis(
     )
   }
   if cfg.require_positive_net_normal {
-    if sp_sum_neff <= 0.0 {
+    if !is_finite(sp_sum_neff) || sp_sum_neff <= 0.0 {
       findings.push("Spencer net effective normal force sum(N') <= 0")
     } else if sp_noncohesive_tension {
       findings.push(
         "Spencer effective normal force N' < 0 on a cohesionless or toe-zone slice",
       )
-    } else if sp_neg_neff / sp_sum_neff > cfg.max_cohesive_tension_ratio {
+    } else if !is_finite(sp_neg_neff) ||
+      sp_neg_neff / sp_sum_neff > cfg.max_cohesive_tension_ratio {
       findings.push(
         "Spencer cohesive crest tension exceeds allowed ratio (" +
         (sp_neg_neff / sp_sum_neff).to_string() +
@@ -258,7 +327,8 @@ pub fn audit_analysis(
       )
     }
   }
-  if cfg.require_all_slices_positive_normal && sp_min_neff <= 0.0 {
+  if cfg.require_all_slices_positive_normal &&
+    (!is_finite(sp_min_neff) || sp_min_neff <= 0.0) {
     findings.push(
       "Spencer minimum effective normal force N' <= 0 (" +
       sp_min_neff.to_string() +
@@ -267,7 +337,12 @@ pub fn audit_analysis(
   }
 
   // 4. Cross-method ordering & minimum design F_s gate
-  let fell_le_bish = analysis.fellenius.fs <= analysis.bishop.fs + 1.0e-6
+  if !is_finite(analysis.fellenius.fs) || analysis.fellenius.fs <= 0.0 {
+    findings.push("Fellenius F_s is non-finite or <= 0")
+  }
+  let fell_le_bish = is_finite(analysis.fellenius.fs) &&
+    is_finite(analysis.bishop.fs) &&
+    analysis.fellenius.fs <= analysis.bishop.fs + 1.0e-6
   if cfg.require_fellenius_le_bishop && !fell_le_bish {
     findings.push(
       "Cross-method sanity failed: Fellenius (" +
@@ -277,11 +352,8 @@ pub fn audit_analysis(
       ")",
     )
   }
-  if !is_finite(analysis.janbu.corrected_fs) ||
-    analysis.janbu.corrected_fs <= 0.0 {
-    findings.push("Janbu corrected F_s is non-finite or <= 0")
-  }
-  if cfg.min_required_fs > 0.0 && sp.fs < cfg.min_required_fs {
+  if cfg.min_required_fs > 0.0 &&
+    (!is_finite(sp.fs) || sp.fs < cfg.min_required_fs) {
     findings.push(
       "Spencer F_s (" +
       sp.fs.to_string() +

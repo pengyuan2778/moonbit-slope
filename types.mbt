@@ -32,6 +32,10 @@ pub const PCF_TO_KN_M3 : Double = 4.4482216152605 /
 pub const DEFAULT_WATER_UNIT_WEIGHT_KN_M3 : Double = 9.81
 
 ///|
+/// Maximum permitted raw input size in bytes (16 MiB) for fail-closed DoS protection.
+pub const MAX_SLOPE_INPUT_BYTES : Int32 = 16777216
+
+///|
 /// Physical unit system of a `.slope` or JSON geotechnical model file.
 #derive(Debug, Eq, ToJson)
 pub(all) enum UnitSystem {
@@ -81,6 +85,31 @@ pub(all) enum MethodKind {
   JanbuSimplified
   /// Spencer's Rigorous Method (1967) satisfying simultaneous force and moment equilibrium.
   Spencer
+}
+
+///|
+/// Interslice shear-to-normal force function `f(xi)` (`X_i = lambda * f(xi_i) * E_i`) for Morgenstern-Price (1965) / GLE.
+#derive(Debug, Eq, ToJson)
+pub(all) enum IntersliceFunction {
+  /// Constant `f(xi) = 1.0` (mathematically identical to Spencer's Method with `lambda = tan(theta)`).
+  Constant
+  /// Classical Morgenstern-Price half-sine `f(xi) = sin(pi * xi)` vanishing at slip entry and exit.
+  HalfSine
+  /// Clipped half-sine `f(xi) = 0.5 + 0.5 * sin(pi * xi)` blending boundary and interior shear transfer.
+  ClippedSine
+  /// Symmetric trapezoidal ramp (`0 -> 1` on `[0, 0.25]`, `1` on `[0.25, 0.75]`, `1 -> 0` on `[0.75, 1]`).
+  Trapezoidal
+}
+
+///|
+/// Return a concise canonical label for an `IntersliceFunction`.
+pub fn IntersliceFunction::label(self : IntersliceFunction) -> String {
+  match self {
+    Constant => "constant"
+    HalfSine => "half_sine"
+    ClippedSine => "clipped_sine"
+    Trapezoidal => "trapezoidal"
+  }
 }
 
 ///|
@@ -193,6 +222,7 @@ pub(all) struct SlopeProfile {
   tension_crack : TensionCrack?
   seismic : SeismicLoad
   default_circle : SlipCircle?
+  default_slip_surface : Array[Point2D]
 }
 
 ///|
@@ -512,4 +542,151 @@ pub(all) struct DrawdownSweepResult {
   profile_name : String
   points : Array[DrawdownPoint]
   monotone_decreasing_with_rise : Bool
+}
+
+///|
+/// Sample point `(lambda, F_f(lambda), F_m(lambda))` along the Morgenstern-Price / GLE equilibrium curves.
+#derive(Debug, Eq, ToJson)
+pub(all) struct GleCurvePoint {
+  lambda : Double
+  fs_force : Double
+  fs_moment : Double
+}
+
+///|
+/// Rigorous Morgenstern-Price (1965) / GLE simultaneous force-and-moment equilibrium solution `(F_s, lambda*)`.
+#derive(Debug, Eq, ToJson)
+pub(all) struct MorgensternPriceResult {
+  interslice_fn : IntersliceFunction
+  fs : Double
+  fs_force : Double
+  fs_moment : Double
+  lambda : Double
+  equivalent_theta_deg : Double
+  closure_gap : Double
+  iterations : Int32
+  min_denominator : Double
+  min_effective_normal_kn : Double
+  force_x_residual_rel : Double
+  force_y_residual_rel : Double
+  moment_residual_rel : Double
+  moment_origin_invariance_err : Double
+  interslice_e_kn : Array[Double]
+  interslice_x_kn : Array[Double]
+  curve : Array[GleCurvePoint]
+}
+
+///|
+/// Result of critical non-circular / composite slip-surface vertex optimization.
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularSearchResult {
+  objective_method : MethodKind
+  initial_slip : Array[Point2D]
+  initial_fs : Double
+  critical_slip : Array[Point2D]
+  critical_fs : Double
+  evaluated_surfaces : Int32
+  valid_surfaces : Int32
+  improved : Bool
+  analysis : NonCircularAnalysis
+}
+
+///|
+/// Newmark seismic yield acceleration result on a non-circular / composite slip surface solving `F_s(k_h = k_y) = 1.0`.
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularYieldResult {
+  profile_name : String
+  method_kind : MethodKind
+  static_fs : Double
+  yield_kh : Double
+  kv_ratio : Double
+  fs_at_yield : Double
+  already_unstable : Bool
+  iterations : Int32
+  analysis_at_yield : NonCircularAnalysis
+}
+
+///|
+/// Single water-table elevation offset point in a non-circular drawdown sensitivity sweep.
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularDrawdownPoint {
+  offset_m : Double
+  total_pore_force_kn : Double
+  janbu_fs : Double
+  spencer_fs : Double
+  spencer_theta_deg : Double
+  certified : Bool
+}
+
+///|
+/// Water-table drawdown sensitivity sweep along a non-circular / composite slip surface.
+#derive(Debug, Eq, ToJson)
+pub(all) struct NonCircularDrawdownSweepResult {
+  profile_name : String
+  points : Array[NonCircularDrawdownPoint]
+  monotone_decreasing_with_rise : Bool
+}
+
+///|
+/// Parameter uncertainty specification (coefficients of variation) for a single soil layer.
+#derive(Debug, Eq, ToJson)
+pub(all) struct LayerUncertainty {
+  layer_index : Int32
+  cov_cohesion : Double
+  cov_friction : Double
+  cov_unit_weight : Double
+  cov_ru : Double
+}
+
+///|
+/// Individual parameter sensitivity contribution in Duncan (2000) First-Order Second-Moment (FOSM) reliability analysis.
+#derive(Debug, Eq, ToJson)
+pub(all) struct FosmSensitivityItem {
+  layer_index : Int32
+  layer_name : String
+  parameter : String
+  mean_value : Double
+  std_dev : Double
+  fs_plus : Double
+  fs_minus : Double
+  delta_fs_half : Double
+  variance_share_pct : Double
+}
+
+///|
+/// Duncan (2000) First-Order Second-Moment (FOSM) slope reliability result (`beta`, `P_f`, variance breakdown).
+#derive(Debug, Eq, ToJson)
+pub(all) struct FosmReliabilityResult {
+  profile_name : String
+  method_kind : MethodKind
+  mean_fs : Double
+  std_fs : Double
+  cov_fs : Double
+  beta_normal : Double
+  pf_normal : Double
+  beta_lognormal : Double
+  pf_lognormal : Double
+  sensitivities : Array[FosmSensitivityItem]
+}
+
+///|
+/// Deterministic SplitMix64 + Box-Muller lognormal Monte Carlo probabilistic slope reliability result.
+#derive(Debug, Eq, ToJson)
+pub(all) struct MonteCarloReliabilityResult {
+  profile_name : String
+  method_kind : MethodKind
+  seed : UInt64
+  requested_samples : Int32
+  valid_samples : Int32
+  failed_convergence_samples : Int32
+  mean_fs : Double
+  std_fs : Double
+  min_fs : Double
+  p05_fs : Double
+  p50_fs : Double
+  p95_fs : Double
+  max_fs : Double
+  failure_count : Int32
+  failure_probability : Double
+  beta_empirical : Double
 }

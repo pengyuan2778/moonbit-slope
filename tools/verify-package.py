@@ -24,9 +24,11 @@ REQUIRED = (
     "parser.mbt",
     "geometry.mbt",
     "solver.mbt",
+    "gle.mbt",
     "noncircular.mbt",
     "sensitivity.mbt",
     "search.mbt",
+    "reliability.mbt",
     "benchmarks.mbt",
     "audit.mbt",
     "viz.mbt",
@@ -43,6 +45,7 @@ REQUIRED = (
     "examples/fk77_dry.slope",
     "examples/fk77_dry_imperial.slope",
     "examples/fk77_weak_layer.slope",
+    "examples/fk77_weak_layer_composite.slope",
     "examples/fk77_phreatic.slope",
     "examples/fk77_phreatic_drained.slope",
     "examples/acads_ex1a.slope",
@@ -57,6 +60,7 @@ FORBIDDEN_DIRECTORIES = {
     ".repos",
     "node_modules",
     "__pycache__",
+    "verification",
 }
 FORBIDDEN_FILES = {"credentials.json", ".env", "id_rsa", "id_ed25519"}
 

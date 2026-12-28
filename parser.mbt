@@ -386,6 +386,24 @@ pub fn validate_profile(profile : SlopeProfile) -> Result[Unit, SlopeError] {
         )
       }
   }
+  if profile.default_slip_surface.length() > 0 {
+    match validate_polyline(profile.default_slip_surface, "slip_surface") {
+      Err(e) => return Err(e)
+      Ok(_) => ()
+    }
+    let g_xmin = profile.ground[0].x
+    let g_xmax = profile.ground[profile.ground.length() - 1].x
+    let s_xmin = profile.default_slip_surface[0].x
+    let s_xmax = profile.default_slip_surface[profile.default_slip_surface.length() -
+      1].x
+    if s_xmin < g_xmin - 1.0e-6 || s_xmax > g_xmax + 1.0e-6 {
+      return Err(
+        ValidationError(
+          "Default slip_surface x-range must lie within ground profile domain",
+        ),
+      )
+    }
+  }
   Ok(())
 }
 
@@ -651,6 +669,7 @@ fn parse_slope_text(raw : String) -> Result[SlopeProfile, SlopeError] {
   let mut circle_opt : SlipCircle? = None
   let mut ground_opt : Array[Point2D]? = None
   let mut water_table_opt : Array[Point2D]? = None
+  let mut slip_surface_opt : Array[Point2D]? = None
   let layers : Array[SoilLayer] = []
   let surcharges : Array[SurchargeLoad] = []
 
@@ -689,6 +708,7 @@ fn parse_slope_text(raw : String) -> Result[SlopeProfile, SlopeError] {
         if ground_opt is Some(_) ||
           layers.length() > 0 ||
           water_table_opt is Some(_) ||
+          slip_surface_opt is Some(_) ||
           surcharges.length() > 0 ||
           circle_opt is Some(_) ||
           crack_opt is Some(_) ||
@@ -909,6 +929,34 @@ fn parse_slope_text(raw : String) -> Result[SlopeProfile, SlopeError] {
           Err(e) => return Err(e)
         }
       }
+      "SLIP_SURFACE" => {
+        let u = match units_opt {
+          Some(v) => v
+          None =>
+            return Err(
+              ParseError(line_no, "UNITS must be declared before SLIP_SURFACE"),
+            )
+        }
+        if slip_surface_opt is Some(_) {
+          return Err(ParseError(line_no, "Duplicate SLIP_SURFACE section"))
+        }
+        if rest.length() > 0 {
+          return Err(
+            ParseError(
+              line_no, "Unexpected trailing text on SLIP_SURFACE header",
+            ),
+          )
+        }
+        let (len_s, _, _) = unit_scales(u)
+        match
+          parse_polyline_block(lines, idx + 1, len_s, "SLIP_SURFACE", false) {
+          Ok((pts, next_idx)) => {
+            slip_surface_opt = Some(pts)
+            idx = next_idx
+          }
+          Err(e) => return Err(e)
+        }
+      }
       "LAYER" => {
         let u = match units_opt {
           Some(v) => v
@@ -993,6 +1041,10 @@ fn parse_slope_text(raw : String) -> Result[SlopeProfile, SlopeError] {
       None => { kh: 0.0, kv: 0.0, }
     },
     default_circle: circle_opt,
+    default_slip_surface: match slip_surface_opt {
+      Some(ss) => ss
+      None => []
+    },
   }
   match validate_profile(profile) {
     Ok(_) => Ok(profile)
@@ -1113,7 +1165,8 @@ fn parse_slope_json(raw : String) -> Result[SlopeProfile, SlopeError] {
       | "surcharges"
       | "tension_crack"
       | "seismic"
-      | "default_circle" => ()
+      | "default_circle"
+      | "slip_surface" => ()
       other =>
         return Err(ParseError(1, "Unknown top-level JSON key '" + other + "'"))
     }
@@ -1428,6 +1481,14 @@ fn parse_slope_json(raw : String) -> Result[SlopeProfile, SlopeError] {
     }
     Some(_) => return Err(ParseError(1, "'default_circle' must be JSON object"))
   }
+  let default_slip_surface = match obj.get("slip_surface") {
+    Some(Null) | None => []
+    Some(v) =>
+      match json_points(v, "slip_surface", len_s) {
+        Ok(pts) => pts
+        Err(e) => return Err(e)
+      }
+  }
   let profile : SlopeProfile = {
     name,
     source_units: units,
@@ -1439,6 +1500,7 @@ fn parse_slope_json(raw : String) -> Result[SlopeProfile, SlopeError] {
     tension_crack,
     seismic,
     default_circle,
+    default_slip_surface,
   }
   match validate_profile(profile) {
     Ok(_) => Ok(profile)
@@ -1449,6 +1511,16 @@ fn parse_slope_json(raw : String) -> Result[SlopeProfile, SlopeError] {
 ///|
 /// Parse either the structured `.slope` text format or strict JSON slope format into a normalized SI `SlopeProfile`.
 pub fn parse_slope(text : String) -> Result[SlopeProfile, SlopeError] {
+  if text.length() > MAX_SLOPE_INPUT_BYTES {
+    return Err(
+      ParseError(
+        1,
+        "Slope input exceeds maximum allowed size (" +
+        MAX_SLOPE_INPUT_BYTES.to_string() +
+        " bytes)",
+      ),
+    )
+  }
   let clean = trim_ascii(strip_bom(text))
   if clean.length() == 0 {
     return Err(ParseError(1, "Empty slope model input"))
@@ -1672,6 +1744,16 @@ pub fn parse_slope_bytes(data : Bytes) -> Result[SlopeProfile, SlopeError] {
   if n == 0 {
     return Err(ParseError(1, "Empty byte buffer input"))
   }
+  if n > MAX_SLOPE_INPUT_BYTES {
+    return Err(
+      ParseError(
+        1,
+        "Raw byte buffer exceeds maximum allowed size (" +
+        MAX_SLOPE_INPUT_BYTES.to_string() +
+        " bytes)",
+      ),
+    )
+  }
   let decoded = if n >= 3 &&
     data[0].to_int() == 0xEF &&
     data[1].to_int() == 0xBB &&
@@ -1792,6 +1874,17 @@ pub fn serialize_slope(
   if profile.water_table.length() >= 2 {
     sb.write_string("\nWATER_TABLE\n")
     for p in profile.water_table {
+      sb.write_string("  ")
+      sb.write_string((p.x * inv_len).to_string())
+      sb.write_string(" ")
+      sb.write_string((p.y * inv_len).to_string())
+      sb.write_string("\n")
+    }
+    sb.write_string("END\n")
+  }
+  if profile.default_slip_surface.length() >= 2 {
+    sb.write_string("\nSLIP_SURFACE\n")
+    for p in profile.default_slip_surface {
       sb.write_string("  ")
       sb.write_string((p.x * inv_len).to_string())
       sb.write_string(" ")

@@ -34,6 +34,7 @@ pub fn benchmark_fk77_dry() -> SlopeProfile {
       yc: 90.0 * FT_TO_METERS,
       radius: 80.0 * FT_TO_METERS,
     }),
+    default_slip_surface: [],
   }
 }
 
@@ -105,6 +106,17 @@ pub fn benchmark_fk77_weak_layer() -> SlopeProfile {
       yc: 90.0 * FT_TO_METERS,
       radius: 80.0 * FT_TO_METERS,
     }),
+    default_slip_surface: [],
+  }
+}
+
+///|
+/// Fredlund & Krahn (1977) Example 2 with embedded composite non-circular `SLIP_SURFACE` along the thin weak clay seam.
+pub fn benchmark_fk77_weak_layer_composite() -> SlopeProfile {
+  {
+    ..benchmark_fk77_weak_layer(),
+    name: "Fredlund & Krahn (1977) Ex 2 - Weak Clay Seam (Composite Slip)",
+    default_slip_surface: benchmark_fk77_composite_slip(),
   }
 }
 
@@ -150,6 +162,7 @@ pub fn benchmark_fk77_phreatic() -> SlopeProfile {
       yc: 90.0 * FT_TO_METERS,
       radius: 80.0 * FT_TO_METERS,
     }),
+    default_slip_surface: [],
   }
 }
 
@@ -200,6 +213,7 @@ pub fn benchmark_acads_ex1a() -> SlopeProfile {
     tension_crack: None,
     seismic: { kh: 0.0, kv: 0.0, },
     default_circle: Some({ xc: 20.0, yc: 38.0, radius: 28.0, }),
+    default_slip_surface: [],
   }
 }
 
@@ -239,6 +253,7 @@ pub fn benchmark_high_ru() -> SlopeProfile {
       yc: 90.0 * FT_TO_METERS,
       radius: 80.0 * FT_TO_METERS,
     }),
+    default_slip_surface: [],
   }
 }
 
@@ -294,6 +309,7 @@ pub fn benchmark_seismic_embankment() -> SlopeProfile {
     tension_crack: Some({ depth_m: 1.5, water_depth_m: 0.75, }),
     seismic: { kh: 0.15, kv: 0.05, },
     default_circle: Some({ xc: 31.0, yc: 30.0, radius: 22.0, }),
+    default_slip_surface: [],
   }
 }
 

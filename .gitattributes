@@ -1,0 +1,9 @@
+* text=auto eol=lf
+LICENSE text eol=lf
+*.slope text eol=lf
+*.mbt text eol=lf
+*.mbti text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.cjs text eol=lf
+*.yml text eol=lf

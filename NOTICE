@@ -1,0 +1,40 @@
+moonbit-slope (moonport/slope)
+Copyright 2026 MoonBit Slope Maintainers
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Clean-Room Implementation Notice:
+All MoonBit source code, geotechnical slope profile parsers/serializers,
+multi-layer Mohr-Coulomb slice discretization, Limit Equilibrium solvers
+(Fellenius / Ordinary Method of Slices, Bishop's Simplified, Janbu's Simplified
+with official correction factor f0, and Spencer's rigorous simultaneous force
+and moment equilibrium method), critical slip-circle grid + Nelder-Mead simplex
+optimizer, independent equilibrium audit certificate engine, remediation diff
+gate, SHA-256 digester, and offline SVG/HTML report renderers in this repository
+are independent clean-room implementations written in pure MoonBit with zero
+C FFI and zero third-party runtime dependencies (only `moonbitlang/core`).
+
+Published Geotechnical Methods & Literature Benchmarks Referenced (Factual Re-Encoding):
+1. Fellenius, W. (1927, 1936): Calculation of the Stability of Earth Dams
+   (Ordinary Method of Slices / Swedish Circle Method).
+2. Bishop, A. W. (1955): The Use of the Slip Circle in the Stability Analysis
+   of Slopes, Geotechnique, 5(1), 7-17.
+3. Janbu, N. (1954) and Janbu, N., Bjerrum, L., & Kjaernsli, B. (1956):
+   Stability calculations for fills, cuts and natural slopes, Norwegian
+   Geotechnical Institute Publication No. 16 (Simplified Janbu + f0 correction).
+4. Spencer, E. (1967): A Method of Analysis of the Stability of Embankments
+   Assuming Parallel Inter-Slice Forces, Geotechnique, 17(1), 11-26.
+5. Fredlund, D. G., & Krahn, J. (1977): Comparison of slope stability methods
+   of analysis, Canadian Geotechnical Journal, 14(3), 429-439.
+6. Donald, I. B., & Giam, P. S. K. (1989): Soil Slope Stability Programs Review
+   (ACADS Benchmark Suite, Example 1(a)), Proc. 12th ICSMFE / ACADS Report.
+7. Bishop, A. W., & Morgenstern, N. (1960): Stability coefficients for earth
+   slopes, Geotechnique, 10(4), 129-150 (pore-pressure ratio r_u).
+8. FIPS PUB 180-4: Secure Hash Standard (SHA-256), National Institute of
+   Standards and Technology (NIST), Public Domain (17 U.S.C. § 105).
+
+Offline Verification Tooling Notice:
+The offline oracle script in `verification/verify_oracle.py` invokes Python 3
+with NumPy and SciPy (`scipy.optimize.brentq`) solely during local/CI validation.
+Neither Python, NumPy, nor SciPy is linked, copied, or redistributed in the
+MoonBit library package.

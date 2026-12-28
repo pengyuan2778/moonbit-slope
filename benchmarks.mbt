@@ -287,13 +287,13 @@ pub fn benchmark_seismic_embankment() -> SlopeProfile {
       {
         label: "Highway Traffic",
         x_start: 4.0,
-        x_end: 16.0,
+        x_end: 18.0,
         pressure_kpa: 20.0,
       },
     ],
     tension_crack: Some({ depth_m: 1.5, water_depth_m: 0.75, }),
     seismic: { kh: 0.15, kv: 0.05, },
-    default_circle: Some({ xc: 33.0, yc: 29.0, radius: 21.0, }),
+    default_circle: Some({ xc: 31.0, yc: 30.0, radius: 22.0, }),
   }
 }
 

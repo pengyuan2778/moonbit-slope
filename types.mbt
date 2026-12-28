@@ -369,7 +369,9 @@ pub(all) struct AuditConfig {
   max_moment_residual_rel : Double
   max_force_residual_rel : Double
   max_spencer_closure_gap : Double
-  require_positive_effective_normal : Bool
+  require_positive_net_normal : Bool
+  require_all_slices_positive_normal : Bool
+  max_cohesive_tension_ratio : Double
   require_fellenius_le_bishop : Bool
   min_required_fs : Double
 }
@@ -382,7 +384,9 @@ pub fn default_audit_config() -> AuditConfig {
     max_moment_residual_rel: 1.0e-9,
     max_force_residual_rel: 1.0e-9,
     max_spencer_closure_gap: 1.0e-9,
-    require_positive_effective_normal: true,
+    require_positive_net_normal: true,
+    require_all_slices_positive_normal: false,
+    max_cohesive_tension_ratio: 0.03,
     require_fellenius_le_bishop: true,
     min_required_fs: 0.0,
   }
@@ -401,6 +405,8 @@ pub(all) struct SlopeAuditCertificate {
   bishop_min_effective_normal_kn : Double
   bishop_moment_residual_rel : Double
   spencer_min_effective_normal_kn : Double
+  spencer_net_effective_normal_kn : Double
+  spencer_tension_slice_count : Int32
   spencer_closure_gap : Double
   spencer_force_x_residual_rel : Double
   spencer_force_y_residual_rel : Double

@@ -59,6 +59,9 @@ pub fn audit_analysis(
   let mut indep_bishop_m_res = 0.0
   let mut indep_bishop_min_ma = 1.0e30
   let mut indep_bishop_min_neff = 1.0e30
+  let mut indep_bishop_sum_neff = 0.0
+  let mut indep_bishop_neg_neff = 0.0
+  let mut indep_bishop_noncohesive_tension = false
   let fb = analysis.bishop.fs
   if !is_finite(fb) || fb <= 0.0 {
     findings.push("Bishop F_s is non-finite or <= 0")
@@ -83,6 +86,13 @@ pub fn audit_analysis(
       if n_eff < indep_bishop_min_neff {
         indep_bishop_min_neff = n_eff
       }
+      indep_bishop_sum_neff = indep_bishop_sum_neff + n_eff
+      if n_eff < 0.0 {
+        indep_bishop_neg_neff = indep_bishop_neg_neff + -n_eff
+        if s.cohesion_kpa <= 1.0e-9 || sin_a <= 0.0 {
+          indep_bishop_noncohesive_tension = true
+        }
+      }
       let s_avail = s.cohesion_kpa * s.base_length + n_eff * tan_phi
       indep_bishop_m_res = indep_bishop_m_res + r * s_avail
     }
@@ -105,7 +115,23 @@ pub fn audit_analysis(
       cfg.min_m_alpha.to_string(),
     )
   }
-  if cfg.require_positive_effective_normal && indep_bishop_min_neff <= 0.0 {
+  if cfg.require_positive_net_normal {
+    if indep_bishop_sum_neff <= 0.0 {
+      findings.push("Bishop net effective normal force sum(N') <= 0")
+    } else if indep_bishop_noncohesive_tension {
+      findings.push(
+        "Bishop effective normal force N' < 0 on a cohesionless or toe-zone slice",
+      )
+    } else if indep_bishop_neg_neff / indep_bishop_sum_neff >
+      cfg.max_cohesive_tension_ratio {
+      findings.push(
+        "Bishop cohesive crest tension exceeds allowed ratio (" +
+        (indep_bishop_neg_neff / indep_bishop_sum_neff).to_string() +
+        ")",
+      )
+    }
+  }
+  if cfg.require_all_slices_positive_normal && indep_bishop_min_neff <= 0.0 {
     findings.push(
       "Bishop minimum effective normal force N' <= 0 (" +
       indep_bishop_min_neff.to_string() +
@@ -130,6 +156,10 @@ pub fn audit_analysis(
   let mut sp_fy = 0.0
   let mut sp_m_res = 0.0
   let mut sp_min_neff = 1.0e30
+  let mut sp_sum_neff = 0.0
+  let mut sp_neg_neff = 0.0
+  let mut sp_tension_slices = 0
+  let mut sp_noncohesive_tension = false
   let mut sp_total_w = 0.0
   if !is_finite(fs_s) || fs_s <= 0.0 || !is_finite(sp.theta_deg) {
     findings.push("Spencer (F_s, theta) is non-finite or <= 0")
@@ -158,6 +188,14 @@ pub fn audit_analysis(
       let s_mob = (s.cohesion_kpa * s.base_length + n_eff * tan_phi) / fs_s
       if n_eff < sp_min_neff {
         sp_min_neff = n_eff
+      }
+      sp_sum_neff = sp_sum_neff + n_eff
+      if n_eff < 0.0 {
+        sp_tension_slices = sp_tension_slices + 1
+        sp_neg_neff = sp_neg_neff + -n_eff
+        if s.cohesion_kpa <= 1.0e-9 || sin_a <= 0.0 {
+          sp_noncohesive_tension = true
+        }
       }
       sp_fx = sp_fx + n_tot * sin_a - s_mob * cos_a + s.seismic_horiz_kn
       sp_fy = sp_fy + n_tot * cos_a + s_mob * sin_a - s.effective_vertical_kn
@@ -205,7 +243,22 @@ pub fn audit_analysis(
       cfg.max_moment_residual_rel.to_string(),
     )
   }
-  if cfg.require_positive_effective_normal && sp_min_neff <= 0.0 {
+  if cfg.require_positive_net_normal {
+    if sp_sum_neff <= 0.0 {
+      findings.push("Spencer net effective normal force sum(N') <= 0")
+    } else if sp_noncohesive_tension {
+      findings.push(
+        "Spencer effective normal force N' < 0 on a cohesionless or toe-zone slice",
+      )
+    } else if sp_neg_neff / sp_sum_neff > cfg.max_cohesive_tension_ratio {
+      findings.push(
+        "Spencer cohesive crest tension exceeds allowed ratio (" +
+        (sp_neg_neff / sp_sum_neff).to_string() +
+        ")",
+      )
+    }
+  }
+  if cfg.require_all_slices_positive_normal && sp_min_neff <= 0.0 {
     findings.push(
       "Spencer minimum effective normal force N' <= 0 (" +
       sp_min_neff.to_string() +
@@ -248,6 +301,8 @@ pub fn audit_analysis(
     bishop_min_effective_normal_kn: indep_bishop_min_neff,
     bishop_moment_residual_rel: bishop_mom_res_rel,
     spencer_min_effective_normal_kn: sp_min_neff,
+    spencer_net_effective_normal_kn: sp_sum_neff,
+    spencer_tension_slice_count: sp_tension_slices,
     spencer_closure_gap: sp.closure_gap,
     spencer_force_x_residual_rel: sp_fx_rel,
     spencer_force_y_residual_rel: sp_fy_rel,

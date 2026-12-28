@@ -1,0 +1,132 @@
+# MoonBit Slope Executable Public API Guide (`README.mbt.md`)
+
+All code blocks below are executable MoonBit documentation tests (`mbt check`) compiled and verified automatically by `moon test` across JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`).
+
+## 1. Four-Method Limit Equilibrium Analysis (Fredlund & Krahn 1977 Benchmark)
+
+```mbt check
+///|
+test "readme Fredlund & Krahn 1977 4-method analysis and Spencer equilibrium closure" {
+  let profile = @slope.benchmark_fk77_dry()
+  let circle = match profile.default_circle {
+    Some(c) => c
+    None => fail("missing default circle")
+  }
+  let analysis = match @slope.analyze_circle(profile, circle, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  assert_true(analysis.fellenius.fs < analysis.bishop.fs)
+  assert_true(analysis.bishop.fs > 2.0 && analysis.bishop.fs < 2.15)
+  assert_true(analysis.spencer.closure_gap < 1.0e-10)
+  assert_true(analysis.spencer.force_x_residual_rel < 1.0e-11)
+  assert_true(analysis.spencer.moment_residual_rel < 1.0e-11)
+}
+```
+
+## 2. Physical Unit Invariance (SI `m/kPa/kN·m⁻³` vs Imperial `ft/psf/pcf`)
+
+```mbt check
+///|
+test "readme SI vs Imperial unit invariance under 1e-12 Fs drift" {
+  let si_profile = @slope.benchmark_fk77_dry()
+  let imp_text = @slope.serialize_slope(si_profile, units=Imperial)
+  let imp_profile = match @slope.parse_slope(imp_text) {
+    Ok(p) => p
+    Err(e) => fail(e.message())
+  }
+  let c_si = match si_profile.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let c_imp = match imp_profile.default_circle {
+    Some(c) => c
+    None => fail("missing imperial circle")
+  }
+  let a_si = match @slope.analyze_circle(si_profile, c_si, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let a_imp = match @slope.analyze_circle(imp_profile, c_imp, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  assert_true((a_si.bishop.fs - a_imp.bishop.fs).abs() < 1.0e-12)
+  assert_true((a_si.spencer.fs - a_imp.spencer.fs).abs() < 1.0e-12)
+}
+```
+
+## 3. Global Critical Slip-Circle Search (ACADS EX1(a) Benchmark)
+
+```mbt check
+///|
+test "readme ACADS EX1(a) critical slip circle grid plus Nelder-Mead optimization" {
+  let acads = @slope.benchmark_acads_ex1a()
+  let result = match
+    @slope.search_critical_circle(
+      acads,
+      method_kind=BishopSimplified,
+      num_slices=25,
+      refine_nelder_mead=true,
+    ) {
+    Ok(r) => r
+    Err(e) => fail(e.message())
+  }
+  assert_true(result.critical_fs >= 0.96 && result.critical_fs <= 1.015)
+  assert_true(result.analysis.spencer.closure_gap < 1.0e-9)
+}
+```
+
+## 4. Horizontal Drainage Remediation Snapshot Diff Gate
+
+```mbt check
+///|
+test "readme phreatic drainage remediation diff quantifies Fs improvement" {
+  let baseline = @slope.benchmark_fk77_phreatic()
+  let remediated = @slope.benchmark_fk77_phreatic_drained()
+  let circle = match baseline.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let a_base = match @slope.analyze_circle(baseline, circle, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let a_rem = match @slope.analyze_circle(remediated, circle, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let diff = @slope.diff_analyses(baseline, a_base, remediated, a_rem)
+  assert_true(diff.within_gate)
+  assert_true(diff.delta_spencer > 0.15)
+  assert_true(diff.delta_pore_force_kn < 0.0)
+}
+```
+
+## 5. Independent Equilibrium Audit Certificate, Cross-Section SVG & HTML5 Report
+
+```mbt check
+///|
+test "readme audit certificate, cross-section SVG, and offline HTML report" {
+  let profile = @slope.benchmark_seismic_embankment()
+  let circle = match profile.default_circle {
+    Some(c) => c
+    None => fail("missing circle")
+  }
+  let analysis = match @slope.analyze_circle(profile, circle, num_slices=30) {
+    Ok(a) => a
+    Err(e) => fail(e.message())
+  }
+  let cert = @slope.audit_analysis(profile, analysis)
+  assert_true(cert.certified)
+  assert_eq(cert.canonical_sha256_hex.length(), 64)
+
+  let svg = @slope.render_cross_section_svg(profile, analysis, cert)
+  assert_true(svg.has_prefix("<svg "))
+  assert_true(svg.contains("AUDIT CERTIFIED"))
+
+  let html = @slope.render_report_html(profile, analysis, cert)
+  assert_true(html.has_prefix("<!DOCTYPE html>"))
+  assert_true(html.contains(cert.canonical_sha256_hex))
+}
+```

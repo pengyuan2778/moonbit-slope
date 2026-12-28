@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""30 real subprocess CLI contract tests exercising `tools/slope.cjs`."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "tools" / "slope.cjs"
+EX = ROOT / "examples"
+
+
+def run_cli(args: list[str], stdin_bytes: bytes | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["node", str(CLI), *args],
+        cwd=str(cwd or ROOT),
+        input=stdin_bytes,
+        capture_output=True,
+        timeout=30,
+    )
+
+
+def main() -> int:
+    passed = 0
+
+    def check(name: str, cond: bool, detail: str = "") -> None:
+        nonlocal passed
+        if not cond:
+            raise AssertionError(f"FAIL [{name}]: {detail}")
+        passed += 1
+
+    # 1. --help exits 0 and documents subcommands & schema
+    r = run_cli(["--help"])
+    out = r.stdout.decode("utf-8")
+    check("help_exit_0", r.returncode == 0 and "moonbit.slope.v1" in out and "render-html" in out, out[:200])
+
+    # 2. analyze fk77_dry.slope
+    r = run_cli(["analyze", str(EX / "fk77_dry.slope")])
+    obj_si = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "analyze_fk77_dry",
+        r.returncode == 0
+        and obj_si["ok"] is True
+        and obj_si["schema"] == "moonbit.slope.v1"
+        and obj_si["audit"]["certified"] is True
+        and 2.0 < obj_si["analysis"]["spencer"]["fs"] < 2.15,
+        str(obj_si)[:200],
+    )
+
+    # 3. analyze fk77_dry_imperial.slope -> exact unit invariance < 1e-12
+    r = run_cli(["analyze", str(EX / "fk77_dry_imperial.slope")])
+    obj_imp = json.loads(r.stdout.decode("utf-8"))
+    drift = abs(obj_si["analysis"]["spencer"]["fs"] - obj_imp["analysis"]["spencer"]["fs"])
+    check(
+        "analyze_unit_invariance",
+        r.returncode == 0 and obj_imp["ok"] is True and drift < 1e-12,
+        f"drift={drift}",
+    )
+
+    # 4. analyze with explicit --xc --yc --radius override & --slices 40
+    r = run_cli([
+        "analyze", "--slices", "40", "--xc", "18.288", "--yc", "27.432", "--radius", "24.384",
+        str(EX / "fk77_dry.slope"),
+    ])
+    obj_ov = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "analyze_circle_override",
+        r.returncode == 0 and obj_ov["ok"] is True and len(obj_ov["analysis"]["discretization"]["slices"]) == 40,
+        str(r.returncode),
+    )
+
+    # 5. analyze partial circle override (--xc without --yc/--radius) -> exit 2
+    r = run_cli(["analyze", "--xc", "18.0", str(EX / "fk77_dry.slope")])
+    check("analyze_partial_circle_fail", r.returncode == 2, f"rc={r.returncode}")
+
+    # 6. analyze via --stdin
+    raw_dry = (EX / "fk77_dry.slope").read_bytes()
+    r = run_cli(["analyze", "--stdin"], stdin_bytes=raw_dry)
+    obj_stdin = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "analyze_stdin",
+        r.returncode == 0
+        and abs(obj_stdin["analysis"]["spencer"]["fs"] - obj_si["analysis"]["spencer"]["fs"]) < 1e-15,
+        f"rc={r.returncode}",
+    )
+
+    # 7. analyze via '-' dash alias
+    r = run_cli(["analyze", "-"], stdin_bytes=raw_dry)
+    obj_dash = json.loads(r.stdout.decode("utf-8"))
+    check("analyze_dash_stdin", r.returncode == 0 and obj_dash["ok"] is True, f"rc={r.returncode}")
+
+    # 8. analyze UTF-8 BOM + CRLF via stdin
+    bom_crlf = b"\xef\xbb\xbf" + raw_dry.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    r = run_cli(["analyze", "--stdin"], stdin_bytes=bom_crlf)
+    obj_bom = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "analyze_utf8_bom_crlf",
+        r.returncode == 0
+        and abs(obj_bom["analysis"]["spencer"]["fs"] - obj_si["analysis"]["spencer"]["fs"]) < 1e-15,
+        f"rc={r.returncode}",
+    )
+
+    # 9. analyze JSON input via stdin
+    json_model = json.dumps({
+        "name": "CLI JSON Test",
+        "units": "SI",
+        "ground": [[0, 10], [20, 10], [40, 20], [60, 20]],
+        "layers": [{"name": "Soil", "cohesion": 3.0, "friction_deg": 19.6, "unit_weight": 20.0}],
+        "default_circle": {"xc": 20.0, "yc": 38.0, "radius": 28.0},
+    }).encode("utf-8")
+    r = run_cli(["analyze", "--stdin"], stdin_bytes=json_model)
+    obj_j = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "analyze_json_input",
+        r.returncode == 0 and obj_j["ok"] is True and 0.96 < obj_j["analysis"]["spencer"]["fs"] < 1.02,
+        str(obj_j)[:200],
+    )
+
+    # 10. search critical slip circle on acads_ex1a.slope
+    r = run_cli(["search", "--method", "bishop", "--slices", "25", str(EX / "acads_ex1a.slope")])
+    obj_sr = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "search_acads_ex1a",
+        r.returncode == 0
+        and obj_sr["ok"] is True
+        and 0.96 <= obj_sr["search"]["critical_fs"] <= 1.015
+        and len(obj_sr["search"]["grid_points"]) >= 10,
+        str(obj_sr.get("search", {}).get("critical_fs")),
+    )
+
+    # 11. search with --no-refine
+    r = run_cli(["search", "--no-refine", "--slices", "20", str(EX / "acads_ex1a.slope")])
+    obj_nr = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "search_no_refine",
+        r.returncode == 0 and obj_nr["ok"] is True and obj_nr["search"]["refined_used"] is False,
+        f"rc={r.returncode}",
+    )
+
+    # 12. benchmarks subcommand returns all 7 certified benchmarks
+    r = run_cli(["benchmarks", "--slices", "30"])
+    obj_bm = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "benchmarks_7_certified",
+        r.returncode == 0
+        and obj_bm["ok"] is True
+        and len(obj_bm["benchmarks"]) == 7
+        and all(row["certified"] is True for row in obj_bm["benchmarks"]),
+        f"count={len(obj_bm.get('benchmarks', []))}",
+    )
+
+    # 13. audit pass (exit 0) on seismic_embankment.slope with --strict-normal
+    r = run_cli(["audit", "--strict-normal", str(EX / "seismic_embankment.slope")])
+    obj_aud_ok = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "audit_pass_exit_0",
+        r.returncode == 0 and obj_aud_ok["ok"] is True and obj_aud_ok["audit"]["certified"] is True,
+        f"rc={r.returncode}",
+    )
+
+    # 14. audit fail (exit 3) when --min-fs 2.5 exceeds actual Spencer F_s
+    r = run_cli(["audit", "--min-fs", "2.5", str(EX / "fk77_phreatic.slope")])
+    obj_aud_fail = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "audit_min_fs_exit_3",
+        r.returncode == 3 and obj_aud_fail["ok"] is True and obj_aud_fail["audit"]["certified"] is False,
+        f"rc={r.returncode}",
+    )
+
+    # 15. audit fail (exit 3) when --strict-normal flags uncracked cohesive crest tension
+    r = run_cli(["audit", "--strict-normal", str(EX / "fk77_dry.slope")])
+    obj_aud_st = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "audit_strict_normal_exit_3",
+        r.returncode == 3 and obj_aud_st["ok"] is True and obj_aud_st["audit"]["certified"] is False,
+        f"rc={r.returncode}",
+    )
+
+    # 16. diff pass (exit 0): phreatic baseline -> horizontal drainage remediation
+    r = run_cli(["diff", str(EX / "fk77_phreatic.slope"), str(EX / "fk77_phreatic_drained.slope")])
+    obj_diff_ok = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "diff_remediation_exit_0",
+        r.returncode == 0
+        and obj_diff_ok["ok"] is True
+        and obj_diff_ok["diff"]["within_gate"] is True
+        and obj_diff_ok["diff"]["delta_spencer"] > 0.15,
+        f"rc={r.returncode}",
+    )
+
+    # 17. diff fail (exit 3): dry baseline -> wet phreatic regression
+    r = run_cli(["diff", "--max-drop", "0.05", str(EX / "fk77_dry.slope"), str(EX / "fk77_phreatic.slope")])
+    obj_diff_fail = json.loads(r.stdout.decode("utf-8"))
+    check(
+        "diff_regression_exit_3",
+        r.returncode == 3
+        and obj_diff_fail["ok"] is True
+        and obj_diff_fail["diff"]["within_gate"] is False
+        and obj_diff_fail["diff"]["delta_spencer"] < -0.25,
+        f"rc={r.returncode}",
+    )
+
+    # 18. render-svg section mode with --search
+    r = run_cli(["render-svg", "--mode", "section", "--search", "--slices", "20", "--title", "ACADS <Test>", str(EX / "acads_ex1a.slope")])
+    svg_sec = r.stdout.decode("utf-8")
+    check(
+        "render_svg_section",
+        r.returncode == 0 and svg_sec.startswith("<svg ") and "</svg>" in svg_sec and "ACADS &lt;Test&gt;" in svg_sec,
+        svg_sec[:120],
+    )
+
+    # 19. render-svg spencer mode
+    r = run_cli(["render-svg", "--mode", "spencer", str(EX / "fk77_dry.slope")])
+    svg_sp = r.stdout.decode("utf-8")
+    check(
+        "render_svg_spencer",
+        r.returncode == 0 and svg_sp.startswith("<svg ") and "Ff(theta)" in svg_sp and "Fm(theta)" in svg_sp,
+        svg_sp[:120],
+    )
+
+    # 20. render-html report to stdout
+    r = run_cli(["render-html", str(EX / "seismic_embankment.slope")])
+    html = r.stdout.decode("utf-8")
+    check(
+        "render_html_stdout",
+        r.returncode == 0 and html.startswith("<!DOCTYPE html>") and "</html>" in html and "<svg " in html,
+        html[:120],
+    )
+
+    with tempfile.TemporaryDirectory(prefix="slope-cli-test-") as td:
+        tmp = Path(td)
+
+        # 21. --out --exclusive atomic write creates target SVG
+        svg_out = tmp / "section.svg"
+        r = run_cli(["render-svg", "--out", str(svg_out), "--exclusive", str(EX / "fk77_weak_layer.slope")])
+        meta = json.loads(r.stdout.decode("utf-8"))
+        check(
+            "out_exclusive_create",
+            r.returncode == 0 and meta["ok"] is True and svg_out.is_file() and svg_out.read_text(encoding="utf-8").startswith("<svg "),
+            f"rc={r.returncode}",
+        )
+
+        # 22. --out --exclusive collision on existing file MUST exit 2 without overwriting
+        orig_bytes = svg_out.read_bytes()
+        r = run_cli(["render-svg", "--out", str(svg_out), "--exclusive", str(EX / "fk77_dry.slope")])
+        check(
+            "out_exclusive_collision_exit_2",
+            r.returncode == 2 and svg_out.read_bytes() == orig_bytes,
+            f"rc={r.returncode}",
+        )
+
+        # 23. --out without --exclusive writes HTML file cleanly
+        html_out = tmp / "report.html"
+        r = run_cli(["render-html", "--out", str(html_out), str(EX / "fk77_phreatic.slope")])
+        meta_h = json.loads(r.stdout.decode("utf-8"))
+        check(
+            "render_html_out_file",
+            r.returncode == 0 and meta_h["ok"] is True and html_out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>"),
+            f"rc={r.returncode}",
+        )
+
+        # 24. Non-ASCII + space path + cross-CWD invocation
+        sub = tmp / "边坡 算例 dir"
+        sub.mkdir()
+        copied = sub / "测试 slope.slope"
+        copied.write_bytes(raw_dry)
+        out_nonascii = sub / "结果 输出.json"
+        r = run_cli(["analyze", "--out", str(out_nonascii), str(copied)], cwd=tmp)
+        check(
+            "non_ascii_space_path_cross_cwd",
+            r.returncode == 0 and out_nonascii.is_file() and json.loads(out_nonascii.read_text(encoding="utf-8"))["ok"] is True,
+            f"rc={r.returncode}",
+        )
+
+        # 25. Invalid raw UTF-8 bytes fail closed with exit 2
+        bad_utf8 = tmp / "bad_utf8.slope"
+        bad_utf8.write_bytes(b"SLOPE_V1\nNAME \xff\xfe bad\n")
+        r = run_cli(["analyze", str(bad_utf8)])
+        check("invalid_utf8_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+        # 26. Raw UTF-16 LE BOM fails closed with exit 2
+        utf16 = tmp / "utf16.slope"
+        utf16.write_bytes(b"\xff\xfe" + "SLOPE_V1\n".encode("utf-16-le"))
+        r = run_cli(["analyze", str(utf16)])
+        check("utf16_bom_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+        # 27. Malformed .slope syntax returns ok=false JSON with 1-based line number and exit 2
+        bad_slope = tmp / "bad_directive.slope"
+        bad_slope.write_text("SLOPE_V1\nNAME Bad\nUNITS SI\nUNKNOWN_DIRECTIVE 123\n", encoding="utf-8")
+        r = run_cli(["analyze", str(bad_slope)])
+        obj_err = json.loads(r.stdout.decode("utf-8"))
+        check(
+            "malformed_slope_line_diag_exit_2",
+            r.returncode == 2 and obj_err["ok"] is False and "Line 4" in obj_err["message"],
+            str(obj_err),
+        )
+
+    # 28. Missing input file exits 2
+    r = run_cli(["analyze", str(EX / "does_not_exist_12345.slope")])
+    check("missing_file_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+    # 29. Unknown subcommand exits 2
+    r = run_cli(["nonexistent-cmd", str(EX / "fk77_dry.slope")])
+    check("unknown_subcmd_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+    # 30. --exclusive without --out exits 2
+    r = run_cli(["analyze", "--exclusive", str(EX / "fk77_dry.slope")])
+    check("exclusive_without_out_exit_2", r.returncode == 2, f"rc={r.returncode}")
+
+    print(f"PASS All {passed}/30 Node.js CLI consumer contract tests passed!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

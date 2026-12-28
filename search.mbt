@@ -471,9 +471,9 @@ pub fn search_critical_circle(
   }
 
   let mut crit_circle = best_grid_circle
-  let mut crit_fs = best_grid_fs
   let mut refined_used = false
   let mut simplex_evals = 0
+  let mut refined_analysis : StabilityAnalysis? = None
 
   if refine_nelder_mead {
     let (ref_circ, ref_fs, evals) = nelder_mead_refine(
@@ -498,21 +498,20 @@ pub fn search_critical_circle(
             an.spencer.closure_gap < 1.0e-8 &&
             an.bishop.min_effective_normal_kn >= -1.0e-3 {
             crit_circle = ref_circ
-            crit_fs = ref_fs
             refined_used = true
+            refined_analysis = Some(an)
           }
-        Err(_) => ()
+        Err(_err) => refined_used = false
       }
     }
   }
 
-  let final_analysis = match analyze_circle(profile, crit_circle, num_slices~) {
-    Ok(an) => an
-    Err(_) =>
+  let final_analysis = match refined_analysis {
+    Some(an) => an
+    None =>
       match analyze_circle(profile, best_grid_circle, num_slices~) {
         Ok(an_g) => {
           crit_circle = best_grid_circle
-          crit_fs = best_grid_fs
           refined_used = false
           an_g
         }
@@ -525,7 +524,6 @@ pub fn search_critical_circle(
     JanbuSimplified => final_analysis.janbu.corrected_fs
     Spencer => final_analysis.spencer.fs
   }
-  let _ = crit_fs
   Ok({
     objective_method: method_kind,
     bounds: b,

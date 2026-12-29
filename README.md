@@ -6,7 +6,7 @@
 
 Clean-room pure **MoonBit 1.0** (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3+59b6157b9`) **2D Geotechnical Slope Stability Limit Equilibrium & Reliability Engine** implementing all **5 classical Limit Equilibrium methods** (**Fellenius / OMS**, **Bishop Simplified**, **Janbu Simplified + $f_0$**, **Spencer's Rigorous Method**, and **Morgenstern-Price / GLE**) across both **circular** and **arbitrary non-circular / composite piecewise-linear slip surfaces**, with **critical circular & non-circular optimization**, **Newmark seismic yield acceleration ($k_y$)**, **water-table drawdown sweeps**, **Duncan (2000) FOSM & deterministic SplitMix64 Monte Carlo probabilistic reliability ($\beta, P_f$)**, **hardened independent static equilibrium audit certificates**, and **offline SVG/HTML5 engineering reports** — with **zero C FFI** and **zero third-party runtime dependencies** (only `moonbitlang/core`).
 
-> **Publication Status**: Official repository: `https://github.com/pengyuan2778/moonbit-slope`. Module `pengyuan2778/slope@0.1.0` is staged for `mooncakes.io` publication via `moon publish`.
+> **Live Publication & CI**: Published on `mooncakes.io` as [`pengyuan2778/slope@0.1.0`](https://mooncakes.io/docs/pengyuan2778/slope) (`moon add pengyuan2778/slope@0.1.0`). Official repository: [`https://github.com/pengyuan2778/moonbit-slope`](https://github.com/pengyuan2778/moonbit-slope) (green GitHub Actions CI Run [`52580122881`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52580122881) on `moonc v1.0.0-rc3`).
 
 ---
 

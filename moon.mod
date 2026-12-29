@@ -1,10 +1,10 @@
-name = "moonport/slope"
+name = "pengyuan2778/slope"
 
 version = "0.1.0"
 
 readme = "README.md"
 
-repository = "https://github.com/moonport/moonbit-slope"
+repository = "https://github.com/pengyuan2778/moonbit-slope"
 
 license = "Apache-2.0"
 

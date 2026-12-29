@@ -2,7 +2,7 @@
 
 ## 1. 项目名称
 
-**`moonbit-slope`（模块名：`moonport/slope@0.1.0`，本地预提交占位命名空间）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
+**`moonbit-slope`（模块名：`pengyuan2778/slope@0.1.0`）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
 
 ---
 
@@ -142,6 +142,6 @@
 
 ## 8. GitHub 仓库、Mooncakes 包与提交记录
 
-- **GitHub 仓库 URL（本地预提交占位）**：`https://github.com/moonport/moonbit-slope`
-- **Mooncakes 包状态**：`moonport/slope@0.1.0` 当前为**本地预提交占位命名空间**，尚未发布至 `mooncakes.io`；待绑定真实提交账号并完成 `moon publish` 正式发布后，方提供对应命名空间的包安装指令与在线文档地址。
+- **GitHub 仓库 URL**：`https://github.com/pengyuan2778/moonbit-slope`
+- **Mooncakes 包状态**：`pengyuan2778/slope@0.1.0` 已绑定官方命名空间，待完成 `moon publish` 正式发布后回填 `mooncakes.io` 在线文档地址与安装指令。
 - **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（可追溯覆盖许可证脚手架、核心圆弧求解器、优化与基准、可视化、单元测试、演示与导出、工具链与 SciPy 预言机、非圆弧/屈服加速度/水位扫描/UTF-16 BOM 对抗升级，以及本轮 `.moonignore` 发包隔离、抗 `NaN` 审计加固、原生 `SLIP_SURFACE`、Morgenstern-Price GLE、非圆弧优化与出图、Duncan FOSM/SplitMix64 蒙特卡洛可靠度全量升级），配套 `.github/workflows/ci.yml` 12 步全自动 CI 门禁（`moonc >= 1.0.0-rc1` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 69 项测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 10 变异体拦截、46 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。

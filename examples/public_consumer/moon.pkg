@@ -1,5 +1,5 @@
 import {
-  "moonport/slope",
+  "pengyuan2778/slope",
 }
 
 pkgtype(kind: "executable")

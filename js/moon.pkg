@@ -3,7 +3,7 @@ supported_targets = "js"
 pkgtype(kind: "foreign_library")
 
 import {
-  "moonport/slope",
+  "pengyuan2778/slope",
   "moonbitlang/core/string",
 }
 

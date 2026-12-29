@@ -1,4 +1,4 @@
-# moonbit-slope (`moonport/slope`)
+# moonbit-slope (`pengyuan2778/slope`)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![MoonBit 1.0](https://img.shields.io/badge/MoonBit-moonc%20v1.0.0--rc3-purple.svg)](VALIDATION.md)
@@ -6,7 +6,7 @@
 
 Clean-room pure **MoonBit 1.0** (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3+59b6157b9`) **2D Geotechnical Slope Stability Limit Equilibrium & Reliability Engine** implementing all **5 classical Limit Equilibrium methods** (**Fellenius / OMS**, **Bishop Simplified**, **Janbu Simplified + $f_0$**, **Spencer's Rigorous Method**, and **Morgenstern-Price / GLE**) across both **circular** and **arbitrary non-circular / composite piecewise-linear slip surfaces**, with **critical circular & non-circular optimization**, **Newmark seismic yield acceleration ($k_y$)**, **water-table drawdown sweeps**, **Duncan (2000) FOSM & deterministic SplitMix64 Monte Carlo probabilistic reliability ($\beta, P_f$)**, **hardened independent static equilibrium audit certificates**, and **offline SVG/HTML5 engineering reports** — with **zero C FFI** and **zero third-party runtime dependencies** (only `moonbitlang/core`).
 
-> **Pre-Submission Notice**: `moonport/slope` (`https://github.com/moonport/moonbit-slope`) is currently a local pre-submission placeholder namespace. Once bound to a live GitHub & `mooncakes.io` account and published via `moon publish`, installation via `moon add` will be enabled under the published namespace.
+> **Publication Status**: Official repository: `https://github.com/pengyuan2778/moonbit-slope`. Module `pengyuan2778/slope@0.1.0` is staged for `mooncakes.io` publication via `moon publish`.
 
 ---
 

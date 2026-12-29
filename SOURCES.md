@@ -1,6 +1,6 @@
 # Provenance & Licensing Audit (`SOURCES.md`)
 
-Every source file, mathematical formulation, and geotechnical benchmark fixture in `moonbit-slope` (`moonport/slope@0.1.0`) is classified under a strict 3-tier legal provenance model. No proprietary software files (e.g., SLOPE/W `.gsz`, Slide2 `.slmd`), no third-party source code, and no GPL/LGPL assets are copied or bundled.
+Every source file, mathematical formulation, and geotechnical benchmark fixture in `moonbit-slope` (`pengyuan2778/slope@0.1.0`) is classified under a strict 3-tier legal provenance model. No proprietary software files (e.g., SLOPE/W `.gsz`, Slide2 `.slmd`), no third-party source code, and no GPL/LGPL assets are copied or bundled.
 
 ## 3-Tier Provenance Table
 

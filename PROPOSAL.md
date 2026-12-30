@@ -2,7 +2,7 @@
 
 ## 1. 项目名称
 
-**`moonbit-slope`（模块名：`pengyuan2778/slope@0.1.0`）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
+**`moonbit-slope`（模块名：`pengyuan2778/slope@0.1.1`）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
 
 ---
 
@@ -133,8 +133,8 @@
 - **运行时依赖**：仅依赖官方标准库 `moonbitlang/core`（`core/json`、`core/math`、`core/string`）；零第三方 Mooncakes 依赖、零 C FFI、零运行时 Python/Node 数值依赖。
 - **规范与数据三级溯源（详见 `SOURCES.md` 与 `NOTICE`）**：
   - **Tier 1（原创作品）**：全部 MoonBit 源码、多灾种地震路堤算例（`examples/seismic_embankment.slope`）、水平排水加固变体（`examples/fk77_phreatic_drained.slope`）及英制单位不变性双胞胎算例（`examples/fk77_dry_imperial.slope`）。
-  - **Tier 2（公有领域规范）**：NIST FIPS PUB 180-4 SHA-256 常量与测试向量（美国联邦政府公有领域作品，17 U.S.C. § 105）。
-  - **Tier 3（公开文献事实重编码与科学公式）**：Fellenius (1927)、Bishop (1955)、Janbu (1954/1956)、Morgenstern & Price (1965)、Newmark (1965)、Spencer (1967/1973)、Duncan (2000) 经典极限平衡、抗震屈服与可靠度方程，以及 Fredlund & Krahn (1977, *Can. Geotech. J.* 14(3):429-439) 与 ACADS Donald & Giam (1989) 公开几何/岩土参数表的独立 `.slope` 重编码（含 `examples/fk77_weak_layer_composite.slope`）。
+  - **Tier 2（公有领域规范与 CC0 算法）**：NIST FIPS PUB 180-4 SHA-256 常量与测试向量（美国联邦政府公有领域作品，17 U.S.C. § 105）以及 SplitMix64 伪随机混合常量（Sebastiano Vigna, CC0 1.0 Public Domain Dedication）。
+  - **Tier 3（公开文献事实重编码、科学公式与文献启发洁净室扩展）**：Fellenius (1927)、Bishop (1955)、Janbu (1954/1956)、Box-Muller (1958)、Nelder-Mead (1965)、Morgenstern & Price (1965)、Newmark (1965)、Spencer (1967/1973)、Brent (1973)、Duncan (2000) 经典方程；`examples/fk77_dry.slope` 与 `examples/acads_ex1a.slope` 为 Fredlund & Krahn (1977) Ex 1 及 ACADS EX1(a) 公开参数表的逐参数 `.slope` 重编码；`examples/fk77_weak_layer.slope`、`examples/fk77_weak_layer_composite.slope`、`examples/fk77_phreatic.slope`、`examples/high_ru.slope` 在文献坡面/强度基础上加入本项目原创工程扩展（详见 `SOURCES.md` 逐项界定，均未提取任何商业软件文件）。
 - **离线验证工具隔离声明**：`verification/verify_oracle.py` 仅在本地与 CI 离线测试阶段调用外部 Python 3 + NumPy/SciPy，已通过 `.moonignore` 从 `moon package` 发布归档中彻底排除，并由 `tools/verify-package.py` 与 `tools/ci-package.py` 机械校验，未链接、未拷贝、未随 Mooncakes 核心库打包分发。
 - **项目许可证**：逐字节安装 OSI 官方 **Apache License, Version 2.0** 原文（`LICENSE`，11,358 B LF，`.gitattributes` 锁定 `eol=lf`，SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`），在 `tools/verify-package.py` 与 `verification/verify_oracle.py` 中强制逐字节校验。
 
@@ -143,6 +143,6 @@
 ## 8. GitHub 仓库、Mooncakes 包与提交记录
 
 - **GitHub 仓库 URL**：`https://github.com/pengyuan2778/moonbit-slope`
-- **Mooncakes 包与安装**：已在 `mooncakes.io` 正式发布并验证在线 `HTTP 200`——[`https://mooncakes.io/docs/pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope)，支持 `moon add pengyuan2778/slope@0.1.0`。
+- **Mooncakes 包与安装**：已在 `mooncakes.io` 正式发布并验证在线 `HTTP 200`——[`https://mooncakes.io/docs/pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope)，支持 `moon add pengyuan2778/slope@0.1.1`。
 - **线上 CI 绿灯回执**：GitHub Actions Run [`52580122881`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52580122881)（Ubuntu 24.04，`moonc v1.0.0-rc3`，全部 18 步全绿通过）。
 - **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（可追溯覆盖许可证脚手架、核心圆弧求解器、优化与基准、可视化、单元测试、演示与导出、工具链与 SciPy 预言机、非圆弧/屈服加速度/水位扫描/UTF-16 BOM 对抗升级，以及本轮 `.moonignore` 发包隔离、抗 `NaN` 审计加固、原生 `SLIP_SURFACE`、Morgenstern-Price GLE、非圆弧优化与出图、Duncan FOSM/SplitMix64 蒙特卡洛可靠度全量升级），配套 `.github/workflows/ci.yml` 12 步全自动 CI 门禁（`moonc >= 1.0.0-rc1` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 69 项测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 10 变异体拦截、46 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。

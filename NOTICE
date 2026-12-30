@@ -1,5 +1,5 @@
 moonbit-slope (pengyuan2778/slope)
-Copyright 2026 MoonBit Slope Maintainers
+Copyright 2026 pengyuan2778 (MoonBit Slope Maintainers)
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
@@ -47,6 +47,10 @@ Published Geotechnical Methods & Literature Benchmarks Referenced (Factual Re-En
     126(4), 307-316 (FOSM Taylor-series reliability index beta & P_f).
 11. FIPS PUB 180-4: Secure Hash Standard (SHA-256), National Institute of
     Standards and Technology (NIST), Public Domain (17 U.S.C. § 105).
+12. Vigna, S. (2015): SplitMix64 pseudorandom generator (Stafford Mix13
+    finalizer), CC0 1.0 Universal Public Domain Dedication; Box, G. E. P., &
+    Muller, M. E. (1958) normal transform; Brent, R. P. (1973) safeguarded root
+    finding; Nelder, J. A., & Mead, R. (1965) simplex method.
 
 Offline Verification Tooling Notice:
 The offline oracle script in `verification/verify_oracle.py` invokes Python 3

@@ -144,5 +144,5 @@
 
 - **GitHub 仓库 URL**：`https://github.com/pengyuan2778/moonbit-slope`
 - **Mooncakes 包与安装**：已在 `mooncakes.io` 正式发布并验证在线 `HTTP 200`——[`https://mooncakes.io/docs/pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope)，支持 `moon add pengyuan2778/slope@0.1.2`。
-- **线上 CI 绿灯回执**：GitHub Actions Run [`52668318564`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52668318564)（持续运行于 Ubuntu 24.04、`moonc >= 1.0.0-rc3`，本次 `0.1.2` 提交推送后同步更新为含三后端 `--release` 测试的最新全绿回执）。
+- **线上 CI 绿灯回执**：GitHub Actions Run [`52773651190`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52773651190)（Ubuntu 24.04，`moonc >= 1.0.0-rc3`，含三后端 Debug 与 `--release` 测试、10 变异体发包校验、46 项 CLI 契约、3 后端外部消费者与 SciPy 预言机全部 19 步全绿通过）。
 - **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（可追溯覆盖许可证脚手架、核心圆弧求解器、优化与基准、可视化、单元测试、演示与导出、工具链与 SciPy 预言机、非圆弧/屈服加速度/水位扫描/UTF-16 BOM 对抗升级、`.moonignore` 发包隔离、抗 `NaN` 审计加固、原生 `SLIP_SURFACE`、Morgenstern-Price GLE、非圆弧优化与出图、Duncan FOSM/SplitMix64 蒙特卡洛可靠度与 `moonc >= 1.0.0-rc3` + `--release` 测试全量升级），配套 `.github/workflows/ci.yml` 13 步全自动 CI 门禁（`moonc >= 1.0.0-rc3` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 69 项 Debug 测试、3 后端 69 项 `--release` 测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 10 变异体拦截、46 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。

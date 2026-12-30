@@ -1,6 +1,6 @@
 # Provenance & Licensing Audit (`SOURCES.md`)
 
-Every source file, numerical algorithm constant, mathematical formulation, and geotechnical benchmark fixture in `moonbit-slope` (`pengyuan2778/slope@0.1.1`) is classified under a strict 3-tier legal provenance model. No proprietary software files (e.g., SLOPE/W `.gsz`, Slide2 `.slmd`), no third-party source code, and no GPL/LGPL assets are copied or bundled.
+Every source file, numerical algorithm constant, mathematical formulation, and geotechnical benchmark fixture in `moonbit-slope` (`pengyuan2778/slope@0.1.2`) is classified under a strict 3-tier legal provenance model. No proprietary software files (e.g., SLOPE/W `.gsz`, Slide2 `.slmd`), no third-party source code, and no GPL/LGPL assets are copied or bundled.
 
 ## 3-Tier Provenance Table
 
@@ -23,5 +23,5 @@ Every source file, numerical algorithm constant, mathematical formulation, and g
 - `LICENSE` is installed verbatim from the official OSI Apache-2.0 text (`11358` bytes, LF line endings).
 - Exact SHA-256 digest: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 - `.gitattributes` pins `LICENSE text eol=lf` so cross-platform Git checkouts never alter line endings or SHA-256.
-- `.moonignore` excludes `verification/` from the Mooncakes package archive; `tools/verify-package.py` and `tools/ci-package.py` (10 adversarial mutants) mechanically reject any altered `LICENSE` or leaked `verification/` entry.
+- `.moonignore` excludes `verification/` (alongside `_build/`, `target/`, `.mooncakes/`, `*.zip`, `ci-evidence/`, `__pycache__/`) from the Mooncakes package archive; `tools/verify-package.py` and `tools/ci-package.py` (10 adversarial mutants) mechanically reject any altered `LICENSE` or leaked `verification/` entry.
 - `examples/public_consumer/moon.mod` explicitly declares `license = "Apache-2.0"` matching the root `moon.mod`.

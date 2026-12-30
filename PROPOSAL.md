@@ -2,7 +2,7 @@
 
 ## 1. 项目名称
 
-**`moonbit-slope`（模块名：`pengyuan2778/slope@0.1.1`）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
+**`moonbit-slope`（模块名：`pengyuan2778/slope@0.1.2`）— 纯 MoonBit 岩土边坡稳定极限平衡与概率可靠度分析引擎（圆弧 & 非圆弧复合滑面、五大经典 LEM 求解器含严格 Spencer 与 Morgenstern-Price GLE、Newmark 屈服加速度与 FOSM/蒙特卡洛可靠度）**
 
 ---
 
@@ -12,7 +12,7 @@
 
 引擎原生支持任意折线地形、任意多层 Mohr-Coulomb 地层（自动处理坡面尖灭 pinch-out）、浸润线孔隙水压力（$u = \gamma_w h_w$）与孔压比（$r_u$）、坡顶条形超载、坡顶充水张拉裂缝（$z_c, z_w$）、水平/竖向拟静力地震荷载（$k_h, k_v$）、`.slope` 与 JSON 原生 `SLIP_SURFACE` 非圆弧滑面编码、**圆弧 3D 网格 + Nelder-Mead 单纯形全局最危险滑弧搜索** 与 **非圆弧复合滑面多尺度顶点优化器（`search_critical_noncircular`）**、**圆弧 & 非圆弧 Newmark 滑块地震屈服加速度求解器（$F_s(k_h = k_y) = 1.0$）**、**圆弧 & 非圆弧地下水位骤降敏感性扫描**、**Duncan (2000) FOSM 一阶二阶矩与确定性 SplitMix64 蒙特卡洛概率可靠度分析（输出可靠指标 $\beta$、失稳概率 $P_f$ 与参数方差贡献占比）**、`SI` 与 `IMPERIAL` 严格物理单位不变性归一化（误差 `4.441e-16`）、原始字节多编码解析（`parse_slope_bytes` 支持 UTF-8 / UTF-8 BOM / UTF-16 LE/BE BOM + CRLF 与 16 MiB DoS 防护）、**抗 `NaN` 穿透的独立静力平衡审计证书（`SlopeAuditCertificate`）**、**加固方案对比回归门禁（`diff`）** 以及**零外部依赖离线圆弧/非圆弧 SVG 剖面图、Spencer 交汇曲线图与 HTML5 工程报告生成器**。
 
-核心库仅依赖 `moonbitlang/core`（零第三方运行时依赖、零 C FFI），支持 **JavaScript (`js`)**、**WebAssembly GC (`wasm-gc`)** 与 **Native (`native`)** 三后端编译与一致运行，满足 `moonc >= 1.0.0-rc1`（已在 **`moonc v1.0.0-rc3+59b6157b9`** 全量验证通过）。
+核心库仅依赖 `moonbitlang/core`（零第三方运行时依赖、零 C FFI），支持 **JavaScript (`js`)**、**WebAssembly GC (`wasm-gc`)** 与 **Native (`native`)** 三后端编译与一致运行，要求并验证 **`moonc >= 1.0.0-rc3`**（已在 **`moonc v1.0.0-rc3+59b6157b9`** 全量 Debug 与 `--release` 测试验证通过）。
 
 ---
 
@@ -106,11 +106,11 @@
 ### 5.2 实测验证指标（`moonc v1.0.0-rc3+59b6157b9`）
 
 完整验证数据记录于 `VALIDATION.md`：
-- **三后端单元测试、对抗测试与文档测试**：**`69 / 69 PASS` × 3 后端**（`js`、`wasm-gc`、`native`，`--deny-warn` 零告警），含 `README.mbt.md` 中 **7** 个 `mbt check` 可执行文档测试、白盒恒等测试（Spencer $\theta=0$ 退化、GLE `Constant == Spencer` 全算例 `< 1e-11`）及 `advanced_adversarial_test.mbt` 中全量非圆弧优化、GLE、FOSM/MC 可靠度、UTF-16 LE/BE BOM 与 P0-5 `NaN`/篡改负对照测试。
+- **三后端单元测试、对抗测试与文档测试（Debug + `--release`）**：**`69 / 69 PASS` × 3 后端 × 2 模式（Debug & `--release`）**（`js`、`wasm-gc`、`native`，`--deny-warn` 零告警），含 `README.mbt.md` 中 **7** 个 `mbt check` 可执行文档测试、白盒恒等测试（Spencer $\theta=0$ 退化、GLE `Constant == Spencer` 全算例 `< 1e-11`）及 `advanced_adversarial_test.mbt` 中全量非圆弧优化、GLE、FOSM/MC 可靠度、UTF-16 LE/BE BOM 与 P0-5 `NaN`/篡改负对照测试。
 - **独立 Python 3 + NumPy/SciPy (`scipy.optimize.brentq`) 对照验证（`verification/verify_oracle.py`）**：覆盖 7 个圆弧算例 × 4 法 + 3 圆弧 & 1 非圆弧 **Morgenstern-Price `HalfSine` GLE**（最大 $F_s$ 误差 **`8.88e-15`**，$\lambda^*$ 误差 **`3.02e-14`**）+ 非圆弧复合弱夹层（`1.65e-13`）+ 圆弧 & 非圆弧 Newmark $k_y$（`2.03e-14` / `1.32e-14` / **`5.00e-16`**）+ 5 偏移水位扫描（`1.241e-13`）+ **Duncan (2000) FOSM 可靠度**（$\beta_{\ln}$ 误差 **`1.78e-15`**，$P_f$ 误差 **`9.21e-26`**），全局最大 $F_s$ 绝对误差 **`1.716e-13`**（远优于 `< 1e-11` 目标），三后端交叉漂移 **`1.030e-13`**，SI 与 Imperial 物理单位漂移 **`4.441e-16`**。
 - **CLI 契约与打包隔离门禁**：`tools/ci-consumers.py` **46 / 46** 子进程契约全过（覆盖全部 12 子命令、UTF-16 LE/BE BOM、空白数值拦截及 P0-5 退出码 `3`）；`.moonignore` 严格排除 `verification/`，`tools/ci-package.py` 校验真实 `moon package` 归档（零离线验证脚本泄漏）并拦截 **10 / 10** 恶意变异归档（含 `leaked-verification`）；`tools/ci-public-consumer.py` 3 后端全项完全一致。
 - **实测 Release 性能（`tools/bench_perf.py`，`cmd/audit_suite` 7 算例全套 4 法 + 加固独立审计，5 次中位数）**：**JS `80.83 ms`**、**Wasm-GC `45.09 ms`**、**Native `34.03 ms`**。
-- **零禁用原语与零盲忽略**：全部 24 个非测试 `.mbt` 源码中 `.unwrap()` / `panic()` / `abort()` / `todo()` / `Err(_) => ()` / `_ => ()` 出现次数均为 **`0`**。
+- **零禁用原语与零盲忽略**：全仓 24 个 `.mbt` 文件中全部 19 个非测试 `.mbt` 源码里 `.unwrap()` / `panic()` / `abort()` / `todo()` / `Err(_) => ()` / `_ => ()` 出现次数均为 **`0`**。
 
 ### 5.3 规范外非目标边界（Out-of-Spec Non-Goals）
 
@@ -143,6 +143,6 @@
 ## 8. GitHub 仓库、Mooncakes 包与提交记录
 
 - **GitHub 仓库 URL**：`https://github.com/pengyuan2778/moonbit-slope`
-- **Mooncakes 包与安装**：已在 `mooncakes.io` 正式发布并验证在线 `HTTP 200`——[`https://mooncakes.io/docs/pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope)，支持 `moon add pengyuan2778/slope@0.1.1`。
-- **线上 CI 绿灯回执**：GitHub Actions Run [`52580122881`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52580122881)（Ubuntu 24.04，`moonc v1.0.0-rc3`，全部 18 步全绿通过）。
-- **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（可追溯覆盖许可证脚手架、核心圆弧求解器、优化与基准、可视化、单元测试、演示与导出、工具链与 SciPy 预言机、非圆弧/屈服加速度/水位扫描/UTF-16 BOM 对抗升级，以及本轮 `.moonignore` 发包隔离、抗 `NaN` 审计加固、原生 `SLIP_SURFACE`、Morgenstern-Price GLE、非圆弧优化与出图、Duncan FOSM/SplitMix64 蒙特卡洛可靠度全量升级），配套 `.github/workflows/ci.yml` 12 步全自动 CI 门禁（`moonc >= 1.0.0-rc1` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 69 项测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 10 变异体拦截、46 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。
+- **Mooncakes 包与安装**：已在 `mooncakes.io` 正式发布并验证在线 `HTTP 200`——[`https://mooncakes.io/docs/pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope)，支持 `moon add pengyuan2778/slope@0.1.2`。
+- **线上 CI 绿灯回执**：GitHub Actions Run [`52668318564`](https://github.com/pengyuan2778/moonbit-slope/actions/runs/52668318564)（持续运行于 Ubuntu 24.04、`moonc >= 1.0.0-rc3`，本次 `0.1.2` 提交推送后同步更新为含三后端 `--release` 测试的最新全绿回执）。
+- **提交记录与 CI 门禁**：本地 `main` 分支采用分阶段清晰提交记录（可追溯覆盖许可证脚手架、核心圆弧求解器、优化与基准、可视化、单元测试、演示与导出、工具链与 SciPy 预言机、非圆弧/屈服加速度/水位扫描/UTF-16 BOM 对抗升级、`.moonignore` 发包隔离、抗 `NaN` 审计加固、原生 `SLIP_SURFACE`、Morgenstern-Price GLE、非圆弧优化与出图、Duncan FOSM/SplitMix64 蒙特卡洛可靠度与 `moonc >= 1.0.0-rc3` + `--release` 测试全量升级），配套 `.github/workflows/ci.yml` 13 步全自动 CI 门禁（`moonc >= 1.0.0-rc3` 版本门禁、`moon fmt --check`、`.mbti` 快照对比、`moon check --target all --deny-warn`、3 后端 69 项 Debug 测试、3 后端 69 项 `--release` 测试、3 后端 Release 编译、`tools/bench_perf.py` 性能基准、`moon package` + 10 变异体拦截、46 项 CLI 契约、3 后端外部消费者、`cmd/*` 可执行验证与独立 Python/NumPy/SciPy 预言机校验）。

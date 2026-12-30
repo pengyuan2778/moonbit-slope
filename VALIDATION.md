@@ -8,11 +8,12 @@ All metrics below were measured directly on **`moonc v1.0.0-rc3+59b6157b9`** (`m
 
 | Verification Gate | Command | Result |
 |---|---|---|
-| Compiler Floor (`>= 1.0.0-rc1`) | `python3 tools/check-moonc-version.py` | **PASS** (`moonc 1.0.0-rc3 >= 1.0.0-rc1`) |
+| Compiler Floor (`>= 1.0.0-rc3`) | `python3 tools/check-moonc-version.py` | **PASS** (`moonc 1.0.0-rc3 >= 1.0.0-rc3`) |
 | Code Formatting | `moon fmt --check` | **PASS** (0 diffs) |
 | Public API Snapshot (`.mbti`) | `moon info --target wasm-gc` + `git diff --exit-code -- '*.mbti'` | **PASS** (`// Generated file, DON'T EDIT IT`) |
 | All-Target Typecheck | `moon check --target all --deny-warn` | **PASS** (0 warnings, 0 errors) |
-| Unit, Invariant, Adversarial & Doc-Tests (3 Backends) | `moon test --target {js,wasm-gc,native} --deny-warn` | **69 / 69 PASS × 3 backends** (incl. 7 `README.mbt.md` `mbt check` tests) |
+| Unit, Invariant, Adversarial & Doc-Tests (Debug, 3 Backends) | `moon test --target {js,wasm-gc,native} --deny-warn` | **69 / 69 PASS × 3 backends** (incl. 7 `README.mbt.md` `mbt check` tests) |
+| Unit, Invariant, Adversarial & Doc-Tests (Release, 3 Backends) | `moon test --target {js,wasm-gc,native} --release --deny-warn` | **69 / 69 PASS × 3 backends** (`--release --deny-warn`) |
 | 3-Backend Release Builds | `moon build --target {js,wasm-gc,native} --release --deny-warn` | **PASS** (all 4 `cmd/*` + `js/js.js`) |
 | Mooncakes Archive & 10 Mutants | `moon package --list` + `python3 tools/ci-package.py` | **PASS** (real ZIP valid, `verification/` excluded via `.moonignore` + **10 / 10 mutants rejected**) |
 | Node.js CLI Consumer Contracts | `python3 tools/ci-consumers.py` | **46 / 46 PASS** (all 12 subcommands, exit codes `0`/`2`/`3`, `--stdin`, `--out --exclusive`, UTF-8/UTF-16 LE/BE BOM, 16 MiB guard, non-ASCII paths, P0-5 `m_alpha < 0.2` exit `3`, GLE, non-circular search/SVG/HTML, FOSM & MC reliability) |
@@ -90,5 +91,5 @@ Measured on Windows x64 (`moonc v1.0.0-rc3+59b6157b9`, 1 warmup + 5 timed runs):
 
 ## 5. Static Hygiene Verification
 
-- **Zero forbidden runtime primitives or blanket wildcards** (`.unwrap()`, `panic()`, `abort()`, `todo()`, `Err(_) => ()`, `_ => ()`) across all 24 non-test `.mbt` files.
+- **Zero forbidden runtime primitives or blanket wildcards** (`.unwrap()`, `panic()`, `abort()`, `todo()`, `Err(_) => ()`, `_ => ()`) across all 19 non-test `.mbt` files (out of 24 `.mbt` files total).
 - **Zero `rc3 [0102]` violations**, zero compiler warnings under `--deny-warn`.

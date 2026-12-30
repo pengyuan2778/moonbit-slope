@@ -55,6 +55,7 @@ REQUIRED = (
 
 FORBIDDEN_DIRECTORIES = {
     "_build",
+    "target",
     ".git",
     ".mooncakes",
     ".repos",

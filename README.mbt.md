@@ -1,6 +1,8 @@
 # MoonBit Slope Executable Public API Guide (`README.mbt.md`)
 
-All code blocks below are executable MoonBit documentation tests (`mbt check`) compiled and verified automatically by `moon test` across JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`).
+Package: [`pengyuan2778/slope`](https://mooncakes.io/docs/pengyuan2778/slope) (`moon add pengyuan2778/slope`) | Repository: [`https://github.com/pengyuan2778/moonbit-slope`](https://github.com/pengyuan2778/moonbit-slope) | Minimum toolchain: `moonc >= 1.0.0-rc3`.
+
+All code blocks below are executable MoonBit documentation tests (`mbt check`) compiled and verified automatically by `moon test` (debug & `--release`) across JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`).
 
 ## 1. Four-Method Limit Equilibrium Analysis (Fredlund & Krahn 1977 Benchmark)
 

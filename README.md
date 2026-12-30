@@ -4,9 +4,27 @@
 [![MoonBit 1.0](https://img.shields.io/badge/MoonBit-moonc%20v1.0.0--rc3-purple.svg)](VALIDATION.md)
 [![Targets: JS | Wasm-GC | Native](https://img.shields.io/badge/Targets-JS%20%7C%20Wasm--GC%20%7C%20Native-teal.svg)](VALIDATION.md)
 
-Clean-room pure **MoonBit 1.0** (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3+59b6157b9`) **2D Geotechnical Slope Stability Limit Equilibrium & Reliability Engine** implementing all **5 classical Limit Equilibrium methods** (**Fellenius / OMS**, **Bishop Simplified**, **Janbu Simplified + $f_0$**, **Spencer's Rigorous Method**, and **Morgenstern-Price / GLE**) across both **circular** and **arbitrary non-circular / composite piecewise-linear slip surfaces**, with **critical circular & non-circular optimization**, **Newmark seismic yield acceleration ($k_y$)**, **water-table drawdown sweeps**, **Duncan (2000) FOSM & deterministic SplitMix64 Monte Carlo probabilistic reliability ($\beta, P_f$)**, **hardened independent static equilibrium audit certificates**, and **offline SVG/HTML5 engineering reports** — with **zero C FFI** and **zero third-party runtime dependencies** (only `moonbitlang/core`).
+Clean-room pure **MoonBit 1.0** (`moonc >= 1.0.0-rc3`, verified on `moonc v1.0.0-rc3+59b6157b9`) **2D Geotechnical Slope Stability Limit Equilibrium & Reliability Engine** implementing all **5 classical Limit Equilibrium methods** (**Fellenius / OMS**, **Bishop Simplified**, **Janbu Simplified + $f_0$**, **Spencer's Rigorous Method**, and **Morgenstern-Price / GLE**) across both **circular** and **arbitrary non-circular / composite piecewise-linear slip surfaces**, with **critical circular & non-circular optimization**, **Newmark seismic yield acceleration ($k_y$)**, **water-table drawdown sweeps**, **Duncan (2000) FOSM & deterministic SplitMix64 Monte Carlo probabilistic reliability ($\beta, P_f$)**, **hardened independent static equilibrium audit certificates**, and **offline SVG/HTML5 engineering reports** — with **zero C FFI** and **zero third-party runtime dependencies** (only `moonbitlang/core`).
 
-> **Live Publication & CI**: Published on `mooncakes.io` as [`pengyuan2778/slope@0.1.1`](https://mooncakes.io/docs/pengyuan2778/slope) (`moon add pengyuan2778/slope@0.1.1`). Official repository: [`https://github.com/pengyuan2778/moonbit-slope`](https://github.com/pengyuan2778/moonbit-slope) (green GitHub Actions CI on `moonc v1.0.0-rc3`).
+> **Install & Live Publication**: Published on `mooncakes.io` as [`pengyuan2778/slope@0.1.2`](https://mooncakes.io/docs/pengyuan2778/slope) (`moon add pengyuan2778/slope` / `moon add pengyuan2778/slope@0.1.2`). Official repository: [`https://github.com/pengyuan2778/moonbit-slope`](https://github.com/pengyuan2778/moonbit-slope) (green GitHub Actions CI on `moonc >= 1.0.0-rc3`, covering 3-backend debug & `--release` tests).
+
+---
+
+## Feature Matrix
+
+| Capability / Standard Method | Circular | Non-Circular / Composite | CLI Subcommand | SciPy Oracle / Audit Status |
+|---|:---:|:---:|---|---|
+| **Fellenius / OMS (1927)** | Yes | — | `analyze`, `benchmarks` | `<= 1.72e-13` vs SciPy, certified |
+| **Bishop's Simplified (1955) + $m_\alpha \ge 0.2$ Guard** | Yes | — | `analyze`, `search`, `audit` | `<= 1.72e-13` vs SciPy, P0-5 fail-closed |
+| **Janbu's Simplified (1954) + Official $f_0$ (1956)** | Yes | Yes | `analyze`, `noncircular` | `<= 1.65e-13` vs SciPy, independent audit |
+| **Spencer's Rigorous Method (1967 / 1973)** | Yes | Yes | `analyze`, `noncircular` | `<= 1.72e-13` vs SciPy, origin inv `< 1e-11` |
+| **Morgenstern-Price (1965) / GLE (`Constant` / `HalfSine` / `ClippedSine` / `Trapezoidal`)** | Yes | Yes | `gle` (`--noncircular`) | **`<= 8.88e-15`** vs SciPy, `Constant == Spencer` |
+| **Critical Slip Optimization (Grid + Nelder-Mead / Multi-Scale Vertex)** | Yes | Yes | `search`, `noncircular --search` | ACADS `0.9888` / weak seam `2.2372 -> 1.2280` |
+| **Newmark Seismic Yield Acceleration ($k_y$)** | Yes | Yes | `yield-accel` (`--noncircular`) | `<= 2.03e-14` circular / **`5.00e-16`** composite |
+| **Water-Table Drawdown Sensitivity Sweep** | Yes | Yes | `drawdown` (`--noncircular`) | `1.24e-13` vs SciPy, monotonic check |
+| **Probabilistic Reliability (Duncan 2000 FOSM & SplitMix64 Monte Carlo)** | Yes | — | `reliability` (`--mode fosm\|mc`) | **`1.78e-15`** FOSM vs SciPy, 3-backend identical |
+| **Multi-Unit (`SI`↔`IMPERIAL`), Native `SLIP_SURFACE`, UTF-8/UTF-16 BOM & 16 MiB Guard** | Yes | Yes | All file subcommands | `4.44e-16` unit drift, `< 1e-15` BOM drift |
+| **Hardened `NaN`-Proof Audit Certificate, Remediation Diff & Offline SVG/HTML5** | Yes | Yes | `audit`, `diff`, `render-svg`, `render-html` | FIPS 180-4 SHA-256 + atomic `--out --exclusive` |
 
 ---
 
@@ -117,7 +135,7 @@ let _ = @slope.analyze_reliability_mc(prof, circ, uncs, samples=200, seed=202612
 
 ## Build, Test & Node.js CLI Reference
 
-### Compile & Test Across All 3 Backends (`moonc >= 1.0.0-rc1`)
+### Compile, Test (Debug & Release) & Run Demos Across All 3 Backends (`moonc >= 1.0.0-rc3`)
 
 ```bash
 python3 tools/check-moonc-version.py
@@ -127,9 +145,19 @@ moon check --target all --deny-warn
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
+moon test --target js --release --deny-warn
+moon test --target wasm-gc --release --deny-warn
+moon test --target native --release --deny-warn
 moon build --target js --release --deny-warn
 moon build --target wasm-gc --release --deny-warn
 moon build --target native --release --deny-warn
+
+# Runnable MoonBit demos & standalone external consumer
+moon run cmd/main --target js
+moon run cmd/audit_suite --target wasm-gc
+moon run cmd/render_section --target wasm-gc > section.svg
+moon run cmd/render_report --target js > report.html
+python3 tools/ci-public-consumer.py
 ```
 
 ### Node.js CLI Reference (`tools/slope.cjs`, 12 subcommands, schema `moonbit.slope.v1`)
